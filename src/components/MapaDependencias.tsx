@@ -1,0 +1,314 @@
+"use client";
+
+import { armarDibujo, type FlechaDibujo, type NodoDibujo } from "@/lib/mapa";
+import type { MapaDependencias as Mapa } from "@/lib/types";
+
+const ANCHO = 200;
+const SEP_X = 24;
+const SEP_Y = 52;
+const ALTO_LINEA = 15;
+const RELLENO = 10;
+const CARACTERES_POR_LINEA = 30;
+const MAX_LINEAS = 4;
+
+function partirEnLineas(texto: string): string[] {
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  const lineas: string[] = [];
+  let actual = "";
+  for (const p of palabras) {
+    if ((actual + " " + p).trim().length > CARACTERES_POR_LINEA && actual) {
+      lineas.push(actual);
+      actual = p;
+    } else {
+      actual = (actual + " " + p).trim();
+    }
+  }
+  if (actual) lineas.push(actual);
+  if (lineas.length > MAX_LINEAS) {
+    const recortadas = lineas.slice(0, MAX_LINEAS);
+    recortadas[MAX_LINEAS - 1] = recortadas[MAX_LINEAS - 1].replace(/\s*\S*$/, "") + "…";
+    return recortadas;
+  }
+  return lineas;
+}
+
+type NodoUbicado = NodoDibujo & { x: number; y: number; alto: number; lineas: string[] };
+
+/** Un punto de paso invisible: una flecha que salta filas pasa por uno en cada fila intermedia, para rodear
+ * los recuadros en vez de atravesarlos. */
+type Paso = { clave: string; nivel: number; x: number; y: number; alto: number };
+
+const ANCHO_PASO = 18;
+
+function ubicar(nodos: NodoDibujo[], flechas: FlechaDibujo[], niveles: number) {
+  const nivelDe = new Map(nodos.map((n) => [n.id, n.nivel]));
+
+  // Cada flecha se parte en tramos de una fila: las que saltan filas reciben un punto de paso por fila.
+  type Elemento = { clave: string; nodo?: NodoDibujo; ancho: number };
+  const filas: Elemento[][] = Array.from({ length: niveles }, () => []);
+  for (const n of nodos) filas[n.nivel].push({ clave: n.id, nodo: n, ancho: ANCHO });
+  const recorridos = new Map<string, string[]>();
+  const padresDe = new Map<string, string[]>();
+  const agregarPadre = (hijo: string, padre: string) => padresDe.set(hijo, [...(padresDe.get(hijo) ?? []), padre]);
+  for (const f of flechas) {
+    const clave = `${f.desde}>${f.hacia}`;
+    const desde = nivelDe.get(f.desde) ?? 0;
+    const hacia = nivelDe.get(f.hacia) ?? 0;
+    const camino = [f.desde];
+    for (let nivel = desde + 1; nivel < hacia; nivel++) {
+      const paso = `${clave}@${nivel}`;
+      filas[nivel].push({ clave: paso, ancho: ANCHO_PASO });
+      camino.push(paso);
+    }
+    camino.push(f.hacia);
+    for (let i = 1; i < camino.length; i++) agregarPadre(camino[i], camino[i - 1]);
+    recorridos.set(clave, camino);
+  }
+
+  // Altura de cada fila según el recuadro más alto; una fila con solo puntos de paso es baja.
+  const lineasDe = new Map(nodos.map((n) => [n.id, partirEnLineas(n.texto)]));
+  const altos = filas.map((fila) => {
+    const reales = fila.filter((e) => e.nodo);
+    return reales.length
+      ? Math.max(...reales.map((e) => ((lineasDe.get(e.clave)?.length ?? 1) + 1) * ALTO_LINEA + RELLENO * 2))
+      : 20;
+  });
+  const anchoFila = (fila: Elemento[]) => fila.reduce((t, e) => t + e.ancho, 0) + Math.max(0, fila.length - 1) * SEP_X;
+  const anchoTotal = Math.max(...filas.map(anchoFila), ANCHO);
+
+  // Orden dentro de cada fila: la primera en orden de aparición; las demás según el promedio de la posición
+  // de lo que tienen encima, para que las flechas se crucen lo menos posible.
+  const centroX = new Map<string, number>();
+  const ubicados = new Map<string, NodoUbicado>();
+  const pasos = new Map<string, Paso>();
+  let y = 0;
+  filas.forEach((fila, nivel) => {
+    if (nivel > 0) {
+      const promedio = (e: Elemento) => {
+        const xs = (padresDe.get(e.clave) ?? []).map((p) => centroX.get(p)).filter((v): v is number => v !== undefined);
+        return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : anchoTotal / 2;
+      };
+      fila.sort((a, b) => promedio(a) - promedio(b));
+    }
+    let x = (anchoTotal - anchoFila(fila)) / 2;
+    for (const e of fila) {
+      centroX.set(e.clave, x + e.ancho / 2);
+      if (e.nodo) ubicados.set(e.clave, { ...e.nodo, x, y, alto: altos[nivel], lineas: lineasDe.get(e.clave) ?? [] });
+      else pasos.set(e.clave, { clave: e.clave, nivel, x: x + e.ancho / 2, y, alto: altos[nivel] });
+      x += e.ancho + SEP_X;
+    }
+    if (fila.length > 0) y += altos[nivel] + SEP_Y;
+  });
+
+  // Trazo de cada flecha: baja del recuadro de origen, cruza vertical cada fila intermedia por su punto de
+  // paso y entra por arriba al recuadro de destino.
+  const trazos = new Map<string, string>();
+  for (const [clave, camino] of recorridos) {
+    const origen = ubicados.get(camino[0]);
+    const destino = ubicados.get(camino[camino.length - 1]);
+    if (!origen || !destino) continue;
+    let cx = origen.x + ANCHO / 2;
+    let cy = origen.y + origen.alto;
+    let d = `M${cx},${cy}`;
+    const curvaHasta = (x2: number, y2: number) => {
+      const medio = (cy + y2) / 2;
+      d += ` C${cx},${medio} ${x2},${medio} ${x2},${y2}`;
+      cx = x2;
+      cy = y2;
+    };
+    for (const p of camino.slice(1, -1).map((k) => pasos.get(k)!)) {
+      curvaHasta(p.x, p.y);
+      d += ` L${p.x},${p.y + p.alto}`;
+      cy = p.y + p.alto;
+    }
+    curvaHasta(destino.x + ANCHO / 2, destino.y - 2);
+    trazos.set(clave, d);
+  }
+
+  return { ubicados, trazos, anchoTotal, altoTotal: y - SEP_Y };
+}
+
+function estiloNodo(n: NodoDibujo): { borde: string; trazo?: string; grosor: number; opacidad: number } {
+  if (n.tipo === "objetivo") return { borde: "var(--accent)", grosor: 2, opacidad: 1 };
+  if (n.tipo === "falta") return { borde: "var(--danger)", trazo: "5 4", grosor: 1.5, opacidad: 1 };
+  if (n.suelto) return { borde: "var(--muted)", trazo: "3 3", grosor: 1, opacidad: 0.65 };
+  return { borde: "var(--border)", grosor: 1, opacidad: 1 };
+}
+
+function etiquetaNodo(n: NodoDibujo): string {
+  if (n.tipo === "objetivo") return "Lo que quiere explicar";
+  if (n.tipo === "falta") return "Falta";
+  if (n.riesgo) return `${n.id} · cómo ponerlo a prueba`;
+  return n.suelto ? `${n.id} · suelto` : n.id;
+}
+
+export function DibujoMapa({ mapa }: { mapa: Mapa }) {
+  const { nodos, flechas, niveles } = armarDibujo(mapa);
+  const { ubicados, trazos, anchoTotal, altoTotal } = ubicar(nodos, flechas, niveles);
+  const margen = 8;
+
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <svg
+        viewBox={`${-margen} ${-margen} ${anchoTotal + margen * 2} ${altoTotal + margen * 2}`}
+        width="100%"
+        style={{ maxWidth: anchoTotal + margen * 2, minWidth: Math.min(anchoTotal, 520), display: "block", margin: "0 auto" }}
+        role="img"
+        aria-label="Mapa de dependencias del texto"
+      >
+        <defs>
+          {[
+            ["punta", "var(--muted)"],
+            ["punta-floja", "var(--warning)"],
+            ["punta-falta", "var(--danger)"],
+          ].map(([id, color]) => (
+            <marker key={id} id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" style={{ fill: color }} />
+            </marker>
+          ))}
+        </defs>
+
+        {flechas.map((f) => {
+          const d = trazos.get(`${f.desde}>${f.hacia}`);
+          if (!d) return null;
+          const color = f.floja ? "var(--warning)" : f.tipo === "falta" ? "var(--danger)" : "var(--muted)";
+          const punta = f.floja ? "punta-floja" : f.tipo === "falta" ? "punta-falta" : "punta";
+          return (
+            <path
+              key={`${f.desde}>${f.hacia}`}
+              d={d}
+              style={{ fill: "none", stroke: color }}
+              strokeWidth={f.floja ? 1.6 : 1.2}
+              strokeDasharray={f.floja || f.tipo === "falta" ? "5 4" : undefined}
+              markerEnd={`url(#${punta})`}
+            />
+          );
+        })}
+
+        {[...ubicados.values()].map((n) => {
+          const e = estiloNodo(n);
+          return (
+            <g key={n.id} opacity={e.opacidad}>
+              <rect
+                x={n.x}
+                y={n.y}
+                width={ANCHO}
+                height={n.alto}
+                rx={8}
+                style={{ fill: "var(--card)", stroke: e.borde }}
+                strokeWidth={e.grosor}
+                strokeDasharray={e.trazo}
+              />
+              <text x={n.x + RELLENO} y={n.y + RELLENO + 11} style={{ fill: n.tipo === "falta" ? "var(--danger)" : "var(--accent)", fontSize: 11, fontWeight: 600 }}>
+                {etiquetaNodo(n)}
+              </text>
+              <text x={n.x + RELLENO} y={n.y + RELLENO + 11 + ALTO_LINEA} style={{ fill: "var(--foreground)", fontSize: 12 }}>
+                {n.lineas.map((linea, i) => (
+                  <tspan key={i} x={n.x + RELLENO} dy={i === 0 ? 0 : ALTO_LINEA}>
+                    {linea}
+                  </tspan>
+                ))}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <p className="loading" style={{ fontSize: "0.8rem", marginTop: "0.5rem" }}>
+        Se lee de arriba abajo: cada flecha dice &ldquo;esto hace falta para lo siguiente&rdquo;. Punteado gris: detalle
+        suelto. Punteado rojo: una pieza que el texto no dice. Flecha amarilla punteada: flecha floja.
+      </p>
+    </div>
+  );
+}
+
+export function MapaDependencias({ mapa }: { mapa: Mapa }) {
+  return (
+    <div>
+      {mapa.esPregunta && (
+        <p className="loading" style={{ marginBottom: "0.75rem" }}>
+          El texto plantea una pregunta más que una explicación, así que lo mapeado es el argumento que lleva a
+          esa pregunta.
+        </p>
+      )}
+      <p style={{ marginBottom: "1rem" }}>
+        <strong>Lo que quiere explicar{mapa.queSeExplica.inferido ? " (lectura del Agente)" : ""}:</strong>{" "}
+        {mapa.queSeExplica.enunciado}
+      </p>
+
+      <DibujoMapa mapa={mapa} />
+
+      <h4 style={{ marginTop: "1.25rem" }}>Afirmaciones</h4>
+      {mapa.afirmaciones.map((a) => (
+        <div className="item" key={a.id}>
+          <div className="item-label">
+            <span className="badge">{a.id}</span>
+            {a.necesita.length > 0 && <span>necesita {a.necesita.join(", ")}</span>}
+            {a.llegaALoQueSeExplica && <span>llega a lo que se quiere explicar</span>}
+          </div>
+          <div>{a.enunciado}</div>
+          {a.cita && <div className="quote">&ldquo;{a.cita}&rdquo;</div>}
+          {!a.citaVerificada && (
+            <p className="warning-note" style={{ marginTop: "0.4rem" }}>
+              Esta cita no aparece tal cual en el texto: revísala antes de confiar en ella.
+            </p>
+          )}
+        </div>
+      ))}
+
+      {(mapa.detallesSueltos.length > 0 ||
+        mapa.saltos.length > 0 ||
+        mapa.flechasFlojas.length > 0 ||
+        mapa.alcance.length > 0 ||
+        mapa.riesgo.descripcion) && (
+        <>
+          <h4 style={{ marginTop: "1.25rem" }}>Revisión</h4>
+          <ul>
+            {mapa.detallesSueltos.map((d) => (
+              <li key={`s-${d.afirmacionId}`}>
+                <strong>Detalle suelto, {d.afirmacionId}:</strong> {d.razon}
+              </li>
+            ))}
+            {mapa.saltos.map((s) => (
+              <li key={s.id}>
+                <strong>Salto antes de {s.afirmacionId}:</strong> falta &ldquo;{s.piezaFaltante}&rdquo;. {s.razon}
+              </li>
+            ))}
+            {mapa.flechasFlojas.map((f) => (
+              <li key={`f-${f.desde}-${f.hacia}`}>
+                <strong>
+                  Flecha floja {f.desde} → {f.hacia}:
+                </strong>{" "}
+                {f.ejemploCambio}
+              </li>
+            ))}
+            {mapa.alcance.map((c, i) => (
+              <li key={`a-${i}`}>
+                <strong>Alcance:</strong> {c}
+              </li>
+            ))}
+            {mapa.riesgo.descripcion && (
+              <li>
+                <strong>{mapa.riesgo.presente ? "Riesgo a la vista:" : "Riesgo sin decir:"}</strong>{" "}
+                {mapa.riesgo.descripcion}
+              </li>
+            )}
+          </ul>
+        </>
+      )}
+
+      {mapa.sugerencias.length > 0 && (
+        <>
+          <h4 style={{ marginTop: "1.25rem" }}>Sugerencias al autor</h4>
+          <ul>
+            {mapa.sugerencias.map((s, i) => (
+              <li key={i}>
+                {s.sobre && <strong>{s.sobre}: </strong>}
+                {s.sugerencia}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

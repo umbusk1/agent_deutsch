@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AnalisisGuardado } from "@/lib/analisis";
+import { DibujoMapa } from "@/components/MapaDependencias";
 
 function download(filename: string, content: string) {
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -55,6 +56,12 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
           <div className="report-preview" style={{ maxHeight: "none" }}>
             {registro.reporte}
           </div>
+          {registro.mapa && (
+            <div style={{ marginTop: "1rem" }}>
+              <h3>Dibujo del mapa de dependencias</h3>
+              <DibujoMapa mapa={registro.mapa} />
+            </div>
+          )}
           <div className="actions">
             {registro.texto && registro.usuario === usuarioActual && (
               <button onClick={() => router.push(`/nuevo?version=${registro.id}`)}>

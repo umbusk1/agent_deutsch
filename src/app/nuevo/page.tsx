@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSetAppChrome } from "@/lib/appChrome";
 import { Loader } from "@/components/Loader";
+import { MapaDependencias as VistaMapa, DibujoMapa } from "@/components/MapaDependencias";
+import { mapaAMarkdown } from "@/lib/mapa";
 import { ETIQUETA_CAMPO_VEREDICTO, ETIQUETAS_VEREDICTO, ETIQUETAS_MECANISMO } from "@/lib/etiquetas";
 import type {
   Explicacion,
@@ -17,6 +19,7 @@ import type {
   PasajePersuasivo,
   Alcance,
   IdentificacionExplicacion,
+  MapaDependencias,
 } from "@/lib/types";
 
 const STEP_LABELS = ["Texto", "Problema", "Explicación", "Test", "Consecuencia", "Reporte"];
@@ -38,6 +41,7 @@ const MENSAJES_TEST_VARIANTES = [
   "Generando variantes de cada explicación...",
   "Cambiando motivos y mecanismos, uno a la vez...",
   "Separando ingenio de descalificación...",
+  "Dibujando qué afirmación necesita a cuál...",
 ];
 
 const MENSAJES_TEST_VEREDICTOS = [
@@ -154,6 +158,11 @@ export default function Home() {
   // step1b/route.ts. Se muestra en el checkpoint Test y viaja a step7/guardado para que la sección de
   // persuasión no afirme "no se encontraron pasajes" cuando en realidad algo quedó sin revisar.
   const [pasajesDescartados, setPasajesDescartados] = useState(0);
+
+  // Mapa de dependencias: lectura aparte del texto entero (ver api/mapa/route.ts). Si falla, el resto del
+  // análisis sigue igual: se guarda el error para decirlo en la pantalla Test en vez de tirar todo el paso.
+  const [mapa, setMapa] = useState<MapaDependencias | null>(null);
+  const [mapaError, setMapaError] = useState<string | null>(null);
 
   const [problemas, setProblemas] = useState<Problema[]>([]);
   const [problemasExcluidos, setProblemasExcluidos] = useState<Set<string>>(new Set());
@@ -285,6 +294,8 @@ export default function Home() {
       setExplicaciones([]);
       setDescartadas([]);
       setExcluidas(new Set());
+      setMapa(null);
+      setMapaError(null);
       setPasajesPersuasivos([]);
       setPasajesExcluidos(new Set());
       setVariantesAceptadas([]);
@@ -331,6 +342,8 @@ export default function Home() {
       setExplicaciones(data.explicaciones);
       setDescartadas(data.descartadas);
       setExcluidas(new Set());
+      setMapa(null);
+      setMapaError(null);
       setPasajesPersuasivos([]);
       setPasajesExcluidos(new Set());
       setVariantesAceptadas([]);
@@ -359,14 +372,23 @@ export default function Home() {
     setLoading(true);
     setError(null);
     try {
-      const [pasajesData, variantesData] = await Promise.all([
+      // El mapa corre en paralelo con los otros dos, pero su error se atrapa aparte: un mapa que falla no
+      // debe impedir ver la persuasión ni las variantes.
+      const mapaPromesa = callApiStream<{ mapa: MapaDependencias }>("/api/mapa", { texto }).then(
+        (d) => ({ mapa: d.mapa, error: null as string | null }),
+        (e: unknown) => ({ mapa: null, error: e instanceof Error ? e.message : "Error inesperado." })
+      );
+      const [pasajesData, variantesData, mapaData] = await Promise.all([
         callApiStream<{ pasajesPersuasivos: PasajePersuasivo[]; pasajesDescartados?: number }>("/api/step1b", { texto }),
         callApiStream<{
           variantesAceptadas: VarianteAceptada[];
           variantesDescartadas: VarianteDescartada[];
           identificaciones: IdentificacionExplicacion[];
         }>("/api/step3", { texto, explicaciones: explicacionesActivas, problemas }),
+        mapaPromesa,
       ]);
+      setMapa(mapaData.mapa);
+      setMapaError(mapaData.error);
       setExplicaciones(explicacionesActivas);
       setPasajesPersuasivos(pasajesData.pasajesPersuasivos);
       setPasajesExcluidos(new Set());
@@ -468,7 +490,9 @@ export default function Home() {
       // se hornea acá, una sola vez, para que se vea igual en la vista en vivo, en Biblioteca y al
       // descargar, sin repetir esta lógica en cada lugar donde se muestra el reporte.
       const metaLinea = [metaAutor, metaMedio, metaFecha].filter((v) => v.trim()).join(" · ");
-      const reporteConEncabezado = `**${metaTitulo.trim()}**${metaLinea ? `\n${metaLinea}` : ""}\n\n${data.reporte}`;
+      // La sección del mapa se agrega en código, sin otra llamada a Claude, para que diga lo mismo que el dibujo.
+      const seccionMapa = mapa ? `\n\n${mapaAMarkdown(mapa)}` : "";
+      const reporteConEncabezado = `**${metaTitulo.trim()}**${metaLinea ? `\n${metaLinea}` : ""}\n\n${data.reporte}${seccionMapa}`;
       setPasajesPersuasivos(pasajesActivos);
       setProblemasNuevos(problemasNuevosActivos);
       setReporte(reporteConEncabezado);
@@ -497,6 +521,7 @@ export default function Home() {
           pasajesPersuasivos: pasajesActivos,
           pasajesDescartados,
           identificaciones,
+          ...(mapa ? { mapa } : {}),
         });
         setGuardadoId(guardado.id);
         setGuardadoVersionNumero(guardado.versionNumero ?? null);
@@ -587,6 +612,17 @@ export default function Home() {
     }
     for (const r of relaciones) {
       lines.push(`${r.explicacionAId} --${r.tipo}--> ${r.explicacionBId}`);
+    }
+    if (mapa) {
+      lines.push("", "# Mapa de dependencias", "");
+      for (const a of mapa.afirmaciones) lines.push(`${a.id}: ${a.enunciado}`);
+      for (const a of mapa.afirmaciones) {
+        for (const dep of a.necesita) lines.push(`${dep} --hace_falta_para--> ${a.id}`);
+        if (a.llegaALoQueSeExplica) lines.push(`${a.id} --llega_a--> lo_que_se_explica`);
+      }
+      for (const d of mapa.detallesSueltos) lines.push(`${d.afirmacionId} --es--> detalle_suelto`);
+      for (const s of mapa.saltos) lines.push(`${s.afirmacionId} --le_falta--> ${s.piezaFaltante}`);
+      for (const f of mapa.flechasFlojas) lines.push(`${f.desde} --flecha_floja--> ${f.hacia}`);
     }
     return lines.join("\n");
   }
@@ -994,6 +1030,17 @@ export default function Home() {
             </div>
           ))}
 
+          <h3 style={{ marginTop: "1.5rem" }}>Mapa de dependencias</h3>
+          <p className="loading" style={{ marginBottom: "1rem" }}>
+            Lectura aparte del texto entero: qué afirmación necesita a cuál para llegar a lo que el texto quiere
+            explicar. No cambia el resultado de las variantes; sirve para ver dónde la cadena está amarrada y dónde
+            no.
+          </p>
+          {mapaError && (
+            <p className="warning-note">No se pudo armar el mapa de dependencias: {mapaError}</p>
+          )}
+          {mapa && <VistaMapa mapa={mapa} />}
+
           <h3 style={{ marginTop: "1.5rem" }}>Variantes por explicación</h3>
           {explicaciones.map((e) => {
             const aceptadas = variantesAceptadas.filter((v) => v.explicacionId === e.id);
@@ -1260,6 +1307,12 @@ export default function Home() {
             </div>
           )}
           <div className="report-preview">{reporte}</div>
+          {mapa && (
+            <div style={{ marginTop: "1rem" }}>
+              <h3>Dibujo del mapa de dependencias</h3>
+              <DibujoMapa mapa={mapa} />
+            </div>
+          )}
           <div className="actions">
             {versionDeId && guardadoId && (
               <button

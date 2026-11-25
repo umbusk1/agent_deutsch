@@ -301,3 +301,55 @@ export type ComparacionVersiones = {
   /** Explicaciones de la versión anterior que no quedaron emparejadas con ninguna de la nueva. */
   explicacionesAnterioresSinPareja: string[];
 };
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Mapa de dependencias (2026-11): lectura aparte del texto entero, como la de Persuasión. Muestra qué
+// afirmaciones necesita cada una para sostenerse hasta llegar a lo que el texto quiere explicar, y señala
+// detalles sueltos, saltos, flechas flojas, alcance y riesgo. No alimenta el veredicto Firme/Frágil: es una
+// vista para el autor (el papel de "tutor"), para comparar con el veredicto antes de decidir si se usa para
+// algo más.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type AfirmacionMapa = {
+  /** "A1", "A2"... en el orden en que aparecen en el texto. */
+  id: string;
+  /** La afirmación en palabras del modelo, corta. */
+  enunciado: string;
+  /** Fragmento literal del texto que la respalda. */
+  cita: string;
+  /** Calculado en código con verificarCita (versiones-citas.ts): false si la cita no aparece en el texto. */
+  citaVerificada: boolean;
+  /** Ids de las afirmaciones que esta necesita para sostenerse (las flechas que entran). Limpiado en código:
+   * sin ids inexistentes, sin autorreferencias y sin ciclos. */
+  necesita: string[];
+  /** Si esta afirmación llega directamente a lo que el texto quiere explicar. */
+  llegaALoQueSeExplica: boolean;
+};
+
+export type DetalleSueltoMapa = { afirmacionId: string; razon: string };
+
+/** Una pieza que el texto no dice y que la afirmación necesita. Se dibuja como un recuadro punteado "Falta". */
+export type SaltoMapa = { id: string; afirmacionId: string; piezaFaltante: string; razon: string };
+
+/** Una flecha que existe pero que aguanta un cambio: la primera pieza se podría reemplazar y la segunda
+ * seguiría igual. Solo se conserva si la flecha existe en el mapa. */
+export type FlechaFlojaMapa = { desde: string; hacia: string; ejemploCambio: string };
+
+export type MapaDependencias = {
+  queSeExplica: { enunciado: string; inferido: boolean };
+  /** El texto es una pregunta y no una explicación: lo mapeado es el argumento que lleva a la pregunta. */
+  esPregunta: boolean;
+  afirmaciones: AfirmacionMapa[];
+  /** Calculados en código a partir de las flechas (ninguna otra afirmación los necesita y no llegan a lo que
+   * se quiere explicar); el modelo solo aporta la razón en prosa cuando la dio. */
+  detallesSueltos: DetalleSueltoMapa[];
+  saltos: SaltoMapa[];
+  flechasFlojas: FlechaFlojaMapa[];
+  /** Consecuencias que la cadena explica sin haberlas buscado (puede estar vacío). */
+  alcance: string[];
+  /** afirmacionId: la afirmación del mapa que dice cómo se pondría a prueba el texto ("" si ninguna). Esa
+   * afirmación no se cuenta como detalle suelto aunque nada la necesite: no es un paso de la cadena, pero
+   * tampoco es adorno. */
+  riesgo: { presente: boolean; descripcion: string; cita: string; afirmacionId: string };
+  sugerencias: { sobre: string; sugerencia: string }[];
+};

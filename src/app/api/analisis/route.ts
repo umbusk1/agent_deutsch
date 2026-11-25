@@ -11,6 +11,7 @@ import type {
   Alcance,
   PasajePersuasivo,
   IdentificacionExplicacion,
+  MapaDependencias,
 } from "@/lib/types";
 
 export const maxDuration = 30;
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
       pasajesPersuasivos?: PasajePersuasivo[];
       pasajesDescartados?: number;
       identificaciones?: IdentificacionExplicacion[];
+      mapa?: MapaDependencias;
       /** Solo cuando este análisis es una versión nueva de otro (ver /api/step1). */
       versionAnteriorId?: string;
     };
@@ -100,6 +102,7 @@ export async function POST(request: Request) {
       pasajesPersuasivos: body.pasajesPersuasivos,
       pasajesDescartados: body.pasajesDescartados,
       identificaciones: body.identificaciones,
+      mapa: body.mapa,
       ...(version ?? {}),
     });
 
