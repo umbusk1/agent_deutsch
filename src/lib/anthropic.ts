@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { anotarUso } from "./consumo-servidor";
 
 let client: Anthropic | null = null;
 
@@ -102,6 +103,8 @@ async function unaLlamada<T>(params: ToolCallParams): Promise<T> {
   } catch (error) {
     throw new Error(friendlyClaudeErrorMessage(error));
   }
+  // Se anota antes de mirar el contenido: una respuesta mal formada también se cobra.
+  anotarUso(response.usage);
 
   const toolUse = response.content.find(
     (block) => block.type === "tool_use" && block.name === params.toolName
@@ -165,6 +168,7 @@ export async function callFreeform(params: FreeformCallParams): Promise<string> 
   } catch (error) {
     throw new Error(friendlyClaudeErrorMessage(error));
   }
+  anotarUso(response.usage);
 
   const textBlock = response.content.find((block) => block.type === "text");
   if (!textBlock || textBlock.type !== "text") {

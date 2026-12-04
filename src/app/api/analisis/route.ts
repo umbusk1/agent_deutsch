@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { guardarAnalisis, listarAnalisis } from "@/lib/analisis";
 import { findUser } from "@/lib/users";
 import { registrarVersion, resolverVersionNueva } from "@/lib/versiones";
+import { normalizarConsumoAnalisis } from "@/lib/consumo";
 import type {
   Problema,
   Explicacion,
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
       pasajesDescartados?: number;
       identificaciones?: IdentificacionExplicacion[];
       mapa?: MapaDependencias;
+      /** Tokens de cada paso, sumados en el navegador (ver consumo.ts). Se valida antes de guardar. */
+      consumo?: unknown;
       /** Solo cuando este análisis es una versión nueva de otro (ver /api/step1). */
       versionAnteriorId?: string;
     };
@@ -103,6 +106,7 @@ export async function POST(request: Request) {
       pasajesDescartados: body.pasajesDescartados,
       identificaciones: body.identificaciones,
       mapa: body.mapa,
+      consumo: normalizarConsumoAnalisis(body.consumo),
       ...(version ?? {}),
     });
 

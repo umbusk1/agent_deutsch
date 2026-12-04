@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { registrarErrorDeStream } from "./stream-errors";
 import { registrarDuracion, type Desenlace } from "./step-timings";
+import { medirConsumo, nuevoAcumulador } from "./consumo-servidor";
 
 const encoder = new TextEncoder();
 
@@ -46,9 +47,12 @@ export function crearRespuestaSse(
   const resultadoListo = new Promise<{ ms: number; desenlace: Desenlace }>((resolve) => {
     resolverResultado = resolve;
   });
+  // Tokens de todas las llamadas a Claude que haga el handler (ver consumo-servidor.ts). Se guardan junto a la
+  // duración y viajan al navegador dentro del resultado final, para que la página sume el costo del análisis.
+  const consumo = nuevoAcumulador();
   after(async () => {
     const { ms, desenlace } = await resultadoListo;
-    await registrarDuracion(ruta, ms, desenlace);
+    await registrarDuracion(ruta, ms, desenlace, { ...consumo });
   });
 
   const stream = new ReadableStream({
@@ -104,9 +108,19 @@ export function crearRespuestaSse(
       };
       request.signal.addEventListener("abort", alDesconectar);
 
+      // El resultado final (un objeto sin "error") lleva además el consumo de este paso. Las páginas leen solo
+      // los campos que conocen, así que este campo extra no cambia nada para quien no lo use.
+      const enviarConConsumo: Enviar = (data) => {
+        if (data && typeof data === "object" && !Array.isArray(data) && !("error" in data)) {
+          enviar({ ...(data as Record<string, unknown>), consumo: { paso: ruta, ...consumo } });
+        } else {
+          enviar(data);
+        }
+      };
+
       const inicio = Date.now();
       try {
-        await handler(enviar);
+        await medirConsumo(consumo, () => handler(enviarConConsumo));
       } catch (error) {
         // Error de negocio (falla de Claude, timeout, etc.), no de escritura al stream — se manda al
         // cliente si sigue ahí (enviar no-opea sola si ya se desconectó) pero no se registra en Redis:

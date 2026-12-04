@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSetAppChrome } from "@/lib/appChrome";
 import { Loader } from "@/components/Loader";
 import { MapaDependencias as VistaMapa, DibujoMapa } from "@/components/MapaDependencias";
 import { mapaAMarkdown } from "@/lib/mapa";
+import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
 import { ETIQUETA_CAMPO_VEREDICTO, ETIQUETAS_VEREDICTO, ETIQUETAS_MECANISMO } from "@/lib/etiquetas";
 import type {
   Explicacion,
@@ -187,6 +188,12 @@ export default function Home() {
   const [reporte, setReporte] = useState("");
   const [guardadoEstado, setGuardadoEstado] = useState<"guardando" | "ok" | "error" | null>(null);
 
+  // Consumo de Claude de este análisis: cada paso corrido, incluidas las repeticiones (también se pagan). Se
+  // lleva en un ref para poder guardarlo al final sin esperar a que React actualice el estado; el estado solo
+  // sirve para mostrar el total en pantalla.
+  const consumosRef = useRef<ConsumoPaso[]>([]);
+  const [consumoTotal, setConsumoTotal] = useState<Consumo | null>(null);
+
   async function callApi<T>(path: string, body: unknown): Promise<T> {
     const res = await fetch(path, {
       method: "POST",
@@ -250,6 +257,10 @@ export default function Home() {
 
         const payload = JSON.parse(dataLine.slice(5).trim());
         if (payload.error) throw new Error(payload.error);
+        if (payload.consumo && typeof payload.consumo === "object") {
+          consumosRef.current = [...consumosRef.current, payload.consumo as ConsumoPaso];
+          setConsumoTotal(sumarConsumos(consumosRef.current));
+        }
         return payload as T;
       }
     }
@@ -268,6 +279,9 @@ export default function Home() {
     if (!texto.trim()) return;
     setLoading(true);
     setError(null);
+    // Un Paso 1 nuevo es un análisis nuevo: el conteo de consumo empieza de cero.
+    consumosRef.current = [];
+    setConsumoTotal(null);
     try {
       const data = await callApiStream<{ problemas: Problema[] }>(
         "/api/step1",
@@ -522,6 +536,7 @@ export default function Home() {
           pasajesDescartados,
           identificaciones,
           ...(mapa ? { mapa } : {}),
+          ...(consumosRef.current.length > 0 ? { consumo: { pasos: consumosRef.current } } : {}),
         });
         setGuardadoId(guardado.id);
         setGuardadoVersionNumero(guardado.versionNumero ?? null);
@@ -1312,6 +1327,11 @@ export default function Home() {
               <h3>Dibujo del mapa de dependencias</h3>
               <DibujoMapa mapa={mapa} />
             </div>
+          )}
+          {consumoTotal && (
+            <p className="quote" style={{ marginTop: "1rem" }}>
+              Costo de este análisis: {describirConsumo(consumoTotal)} (estimado con precios de lista).
+            </p>
           )}
           <div className="actions">
             {versionDeId && guardadoId && (
