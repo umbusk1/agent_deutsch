@@ -78,6 +78,15 @@ async function verificarCaso({ ruta, body, esperado }) {
       problemas.push(`la línea "data: " no es JSON válido: ${dataLine.slice(0, 200)}`);
     }
     if (payload !== undefined) {
+      // Desde 2026-12 todo resultado exitoso trae además "consumo" (tokens del paso, ver src/lib/consumo.ts).
+      // Se verifica aparte y se quita antes de comparar con lo esperado.
+      if (payload && typeof payload === "object" && "consumo" in payload) {
+        const { consumo, ...resto } = payload;
+        if (!consumo || consumo.paso !== ruta || typeof consumo.llamadas !== "number") {
+          problemas.push(`consumo mal formado: ${JSON.stringify(consumo)}`);
+        }
+        payload = resto;
+      }
       const payloadStr = JSON.stringify(payload);
       const esperadoStr = JSON.stringify(esperado);
       if (payloadStr !== esperadoStr) {

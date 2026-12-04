@@ -24,8 +24,25 @@ Al enviar la apelación (`/api/apelar`), se envía un correo (Resend) a `ADMIN_E
 
 - Next.js 16 (App Router) + TypeScript, desplegado en Vercel
 - API de Anthropic (Claude Sonnet 5) como motor de razonamiento
-- Sin base de datos relacional: el estado de un análisis vive en el navegador durante la sesión; al terminar se descargan `reporte.md` y `tripletas.txt`. Solo el contador de cuota semanal por usuario se guarda en Redis (Upstash), porque es el único dato que debe sobrevivir entre sesiones.
+- Redis (Upstash) como única base de datos: no hay base relacional. El análisis se arma paso a paso en el navegador y, al terminar el reporte, se guarda completo en Redis (`src/lib/analisis.ts`), donde queda en la **Biblioteca** compartida (la portada). También viven en Redis: el cupo semanal de cada usuario, las sesiones de **Mejora** y la lista de **versiones** de cada texto, las comparaciones, y dos registros técnicos (duración y consumo de cada paso, errores de stream).
 - Protección de acceso mediante HTTP Basic Auth **por usuario** (usuario + contraseña definidos en `APP_USERS`), cada uno con su propio límite semanal de análisis (o sin límite).
+
+## Qué se guarda en Redis
+
+| Clave (prefijo `agente-deutsch:`) | Qué es |
+| --- | --- |
+| `analisis:*` y `analisis:index` | Cada análisis terminado (texto, problemas, explicaciones, veredictos, reporte, mapa, consumo) y el índice de la Biblioteca. |
+| Versiones y Mejora | Sesiones de Mejora por explicación o pasaje, TextoV2 y la cadena de versiones de un mismo texto (`src/lib/mejora.ts`, `src/lib/versiones.ts`). |
+| `comparacion:*` | Comparaciones entre dos análisis. |
+| Cupo semanal | Contador por usuario y semana (`src/lib/usage.ts`). |
+| `step-timings` | Últimas 300 invocaciones de cada paso: ruta, duración, desenlace y tokens usados. Solo admin, en `GET /api/step-timings`. |
+| `stream-errors`, `nota-mentor-rechazos` | Registros técnicos para diagnosticar fallas. |
+
+## Costo por análisis
+
+Cada llamada a Claude anota los tokens que usó (entrada, salida y caché) en el paso que la hizo (`src/lib/consumo-servidor.ts`). Cada paso devuelve su consumo junto con su resultado; el navegador lo suma, muestra el total al pie del reporte ("Costo de este análisis: N llamadas a Claude · X tokens · unos US$ Y") y lo guarda con el análisis, así que también se ve al abrirlo desde la Biblioteca. Los pasos repetidos cuentan, porque también se pagan.
+
+El monto en dólares es una **estimación** con los precios de lista que están en `src/lib/consumo.ts`. Si cambia el modelo (`MODEL` en `src/lib/anthropic.ts`) o los precios, hay que actualizar ese archivo. La cifra exacta está siempre en la consola de Anthropic.
 
 ## Variables de entorno
 

@@ -1,6 +1,6 @@
 /**
  * Verificación de citas para la comparación entre versiones. Es la misma regla de la Prueba 2
- * (experimento-versiones-prompts.ts), copiada acá a propósito: los archivos de los experimentos son
+ * (experimento-versiones-prompts.ts, retirado en diciembre de 2026; sigue en el historial de git), copiada acá a propósito: los archivos de los experimentos eran
  * temporales y se borran al final, y esto es parte del producto.
  *
  * Regla: la cita se divide por "..." o "…"; cada parte se normaliza; se ignoran las partes de menos de 4
