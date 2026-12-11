@@ -44,6 +44,10 @@ export const ETIQUETAS_RESULTADO_VARIANTE: Record<ResultadoVariante["resultado"]
   sobrevive: "Aguanta el cambio",
 };
 
+/** Una variante que el paso de resultados marcó como "no es una rival de verdad" (solo cambiaba el ejemplo o
+ * llevaba la misma idea a otro caso): se muestra, pero no cuenta para el resultado principal. */
+export const ETIQUETA_NO_CUENTA = "No cuenta: solo cambia el ejemplo o el caso";
+
 /** Variantes de tipo conocimiento_nuevo: un hecho nuevo o imprevisto, evaluado aparte. */
 export const ETIQUETA_ALGO_NUEVO = "Si surge algo nuevo";
 

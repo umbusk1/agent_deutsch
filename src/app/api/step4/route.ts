@@ -2,7 +2,15 @@ import { callTool } from "@/lib/anthropic";
 import { step4Prompt } from "@/lib/prompts";
 import { asArray } from "@/lib/safe-array";
 import { crearRespuestaSse } from "@/lib/sse-stream";
-import type { Explicacion, Problema, VarianteAceptada, Veredicto } from "@/lib/types";
+import type {
+  Explicacion,
+  IdentificacionExplicacion,
+  Problema,
+  ResultadoVariante,
+  VarianteAceptada,
+  Veredicto,
+} from "@/lib/types";
+import { resolverVeredicto } from "@/lib/variantes";
 
 // 230s (subido de 200, 2026-09-30): el peor caso ya era 200s con el timeoutMs default de callTool (50s) —
 // la primera llamada (2×50s con su propio reintento por marcador mal formado) más, si la forma resulta
@@ -11,27 +19,8 @@ import type { Explicacion, Problema, VarianteAceptada, Veredicto } from "@/lib/t
 // documentados en el plan Hobby con Fluid Compute.
 export const maxDuration = 230;
 
-/** El modelo reporta "veredicto" como un agregado autoreportado, en paralelo a resultadosVariantes — nada
- * verificaba hasta ahora que ese agregado fuera consistente con el patrón real de las variantes de tipo
- * sustitucion_minima (que son las únicas que cuentan, por instrucción del prompt). Solo LOG por ahora, sin
- * corregir nada — ver fila 4 de la auditoría de schemas (2026-09-29): primero medir si esto ocurre de
- * verdad en producción antes de invertir en forzarlo con un cálculo en código como ya se hizo para el
- * mecanismo de despojo de pasaje. */
-function veredictoEsperadoPorMayoria(
-  resultadosVariantes: { varianteId: string; resultado: "rompe" | "sobrevive" }[],
-  idsSustitucionMinima: Set<string>
-): "DificilDeVariar" | "FacilDeVariar" | "Mixta" | null {
-  const relevantes = resultadosVariantes.filter((r) => idsSustitucionMinima.has(r.varianteId));
-  if (relevantes.length === 0) return null;
-  const rompe = relevantes.filter((r) => r.resultado === "rompe").length;
-  const sobrevive = relevantes.length - rompe;
-  if (rompe > sobrevive) return "DificilDeVariar";
-  if (sobrevive > rompe) return "FacilDeVariar";
-  return "Mixta";
-}
-
 type ResultadoVeredictoBruto = {
-  resultadosVariantes: { varianteId: string; resultado: "rompe" | "sobrevive"; justificacion: string }[];
+  resultadosVariantes: ResultadoVariante[];
   veredicto: "DificilDeVariar" | "FacilDeVariar" | "Mixta";
   justificacion: string;
   resisteConocimientoNuevo?: { resultado: "rompe" | "sobrevive"; justificacion: string };
@@ -69,11 +58,14 @@ function formaInvalidaDe(result: ResultadoVeredictoBruto): string | null {
 // crearRespuestaSse rompe callApiStream del cliente con un error engañoso).
 export async function POST(request: Request) {
   return crearRespuestaSse(request, "step4", async (enviar) => {
-    const { texto, explicaciones, problemas, variantesAceptadas } = (await request.json()) as {
+    const { texto, explicaciones, problemas, variantesAceptadas, identificaciones } = (await request.json()) as {
       texto: string;
       explicaciones: Explicacion[];
       problemas: Problema[];
       variantesAceptadas: VarianteAceptada[];
+      /** Cómo se desarmó cada explicación en el paso de variantes (lo que explica, piezas, ilustraciones). Opcional
+       * para no romper una pestaña abierta con una versión anterior de la página. */
+      identificaciones?: IdentificacionExplicacion[];
     };
     if (!texto) {
       enviar({ error: "Falta el texto original." });
@@ -110,7 +102,8 @@ export async function POST(request: Request) {
           };
         }
 
-        const prompt = step4Prompt(texto, explicacion, problema, variantes);
+        const identificacion = asArray(identificaciones).find((i) => i.explicacionId === explicacion.id)?.identificacion;
+        const prompt = step4Prompt(texto, explicacion, problema, variantes, identificacion);
         let result = await callTool<ResultadoVeredictoBruto>(prompt);
         let problemaForma = formaInvalidaDe(result);
         if (problemaForma) {
@@ -127,21 +120,24 @@ export async function POST(request: Request) {
         }
 
         const resultadosVariantes = asArray(result.resultadosVariantes);
-        const idsSustitucionMinima = new Set(
-          variantes.filter((v) => v.tipo === "sustitucion_minima").map((v) => v.id)
+        // El resultado principal se calcula en código a partir de las rivales que cuentan (ver variantes.ts):
+        // antes solo se registraba la diferencia con lo que decía el modelo; ahora se corrige, para que la
+        // etiqueta siga siempre a los resultados de cada pieza y no al azar de cómo el modelo los resumió.
+        const { veredicto, justificacion, corregido } = resolverVeredicto(
+          { ...result, resultadosVariantes },
+          variantes
         );
-        const veredictoEsperado = veredictoEsperadoPorMayoria(resultadosVariantes, idsSustitucionMinima);
-        if (veredictoEsperado && veredictoEsperado !== result.veredicto) {
+        if (corregido) {
           console.error(
-            `[step4] veredicto autoreportado ("${result.veredicto}") diverge del patrón real de resultadosVariantes (mayoría sugiere "${veredictoEsperado}") — explicación ${explicacion.id}. Solo registro, no se corrige.`
+            `[step4] veredicto del modelo ("${result.veredicto}") distinto del calculado por piezas ("${veredicto}") — explicación ${explicacion.id}. Se usa el calculado.`
           );
         }
 
         return {
           explicacionId: explicacion.id,
           resultadosVariantes,
-          veredicto: result.veredicto,
-          justificacion: result.justificacion,
+          veredicto,
+          justificacion,
           resisteConocimientoNuevo: result.resisteConocimientoNuevo ?? null,
         };
       })

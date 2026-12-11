@@ -79,13 +79,15 @@ export default function AcercaDe() {
             urgencia, la autoridad o un tabú) en vez de darle razones, y dice si cada pasaje abre o cierra el
             argumento. Segundo, dibuja el mapa de dependencias: qué afirmación del texto necesita a cuál para
             llegar a lo que el texto quiere explicar, y dónde hay saltos o flechas flojas. Tercero, arma
-            variantes de cada explicación, cambiando un detalle a la vez, y mira si sigue funcionando igual de
-            bien. De ahí sale el {ETIQUETA_CAMPO_VEREDICTO.toLowerCase()}:{" "}
+            variantes de cada explicación: cambia, una a la vez, cada pieza de su mecanismo (la causa, el
+            motivo o el eslabón que hace el trabajo, no el ejemplo con que se ilustra) y mira si la explicación
+            rival funciona igual de bien. Que la misma idea sirva para otros casos no cuenta en contra: es su
+            alcance. De ahí sale el {ETIQUETA_CAMPO_VEREDICTO.toLowerCase()}:{" "}
             <strong>{ETIQUETAS_VEREDICTO.DificilDeVariar}</strong> (ningún cambio funcionó igual de bien; es
             una buena señal, nunca una prueba definitiva, porque solo se probaron algunas alternativas),{" "}
-            <strong>{ETIQUETAS_VEREDICTO.FacilDeVariar}</strong> (un cambio funcionó igual, señal de que ese
-            detalle sobraba), <strong>{ETIQUETAS_VEREDICTO.Mixta}</strong> (algunos cambios la rompieron y
-            otros no) o <strong>{ETIQUETAS_VEREDICTO.SinSustitutoGenuino}</strong> (no se logró armar ningún
+            <strong>{ETIQUETAS_VEREDICTO.FacilDeVariar}</strong> (todos los cambios funcionaron igual, señal de
+            que sus piezas eran intercambiables), <strong>{ETIQUETAS_VEREDICTO.Mixta}</strong> (algunas piezas no
+            se pudieron cambiar y otras sí) o <strong>{ETIQUETAS_VEREDICTO.SinSustitutoGenuino}</strong> (no se logró armar ningún
             cambio que compitiera de verdad, algo distinto de &ldquo;{ETIQUETAS_VEREDICTO.DificilDeVariar}
             &rdquo;: simplemente no llegó a probarse).
           </li>
@@ -118,10 +120,10 @@ export default function AcercaDe() {
           El agente primero separa la regla que usa (quien sostiene económicamente a otro, sin obligarlo a
           producir, igual puede retirarle ese sostén, y lo usa para exigirle que se ajuste a sus gustos) de
           cómo la aplica aquí (la comparación con la mascota). Después, en
-          el Test, cambia ese detalle por otros: ¿y si en vez de exigir simpatía y belleza,
+          el Test, cambia la pieza que dice qué se exige por otras: ¿y si en vez de exigir simpatía y belleza,
           exigieran lealtad ideológica? ¿O que produjeras datos útiles para sus sistemas? ¿O que consumieras
           lo que ellos mismos producen? En los tres casos, la explicación siguió funcionando exactamente
-          igual: el detalle concreto resultó intercambiable, señal de que no estaba haciendo un trabajo
+          igual: esa pieza resultó intercambiable, señal de que no estaba haciendo un trabajo
           necesario. {ETIQUETA_CAMPO_VEREDICTO}: {ETIQUETAS_VEREDICTO.FacilDeVariar}.
         </p>
 

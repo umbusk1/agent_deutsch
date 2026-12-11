@@ -1,6 +1,7 @@
 import { callTool } from "@/lib/anthropic";
 import { step3IdentificarPrompt, step3VariantesPrompt } from "@/lib/prompts";
 import { asArray } from "@/lib/safe-array";
+import { limpiarVariantesAceptadas, normalizarIdentificacion, type VarianteAceptadaBruta } from "@/lib/variantes";
 import { crearRespuestaSse } from "@/lib/sse-stream";
 import type {
   Explicacion,
@@ -55,16 +56,16 @@ export async function POST(request: Request) {
         // ambas cosas en una sola llamada producía sistemáticamente reescrituras estructurales en vez de
         // sustituciones mínimas — ver el comentario junto a step3IdentificarPrompt.
         const identificacionPrompt = step3IdentificarPrompt(texto, explicacion, problema);
-        const identificacion = await callTool<IdentificacionVariante>(identificacionPrompt);
+        // Método por piezas (dic 2026): la identificación separa lo que se explica, las piezas del mecanismo y
+        // las ilustraciones; normalizarIdentificacion llena además los campos de antes (ver variantes.ts).
+        const identificacion = normalizarIdentificacion(
+          await callTool<IdentificacionVariante>(identificacionPrompt)
+        );
 
         const variantesPrompt = step3VariantesPrompt(texto, explicacion, problema, identificacion);
         const result = await callTool<{
           candidatosBrutos: string[];
-          variantesAceptadas: {
-            descripcion: string;
-            tipo?: "sustitucion_minima" | "conocimiento_nuevo";
-            elementoFijoVerificado?: string;
-          }[];
+          variantesAceptadas: VarianteAceptadaBruta[];
           variantesDescartadas: { descripcion: string; motivo: string }[];
         }>(variantesPrompt);
 
@@ -82,18 +83,10 @@ export async function POST(request: Request) {
     for (const item of porExplicacion) {
       if (!item) continue;
       identificaciones.push({ explicacionId: item.explicacion.id, identificacion: item.identificacion });
-      for (const v of asArray(item.result.variantesAceptadas)) {
-        if (!v.descripcion?.trim()) continue;
+      // A lo sumo una rival por pieza, más la de conocimiento nuevo si aplica.
+      for (const v of limpiarVariantesAceptadas(item.result.variantesAceptadas, item.identificacion)) {
         contador += 1;
-        variantesAceptadas.push({
-          id: `V${contador}`,
-          explicacionId: item.explicacion.id,
-          descripcion: v.descripcion.trim(),
-          // Sin strict:true en esta tool, "required" no se aplica de verdad — si el modelo omite tipo,
-          // asumimos el caso normal en vez de dejarlo sin marcar.
-          tipo: v.tipo === "conocimiento_nuevo" ? "conocimiento_nuevo" : "sustitucion_minima",
-          elementoFijoVerificado: v.elementoFijoVerificado?.trim() ?? "",
-        });
+        variantesAceptadas.push({ id: `V${contador}`, explicacionId: item.explicacion.id, ...v });
       }
       for (const v of asArray(item.result.variantesDescartadas)) {
         if (!v.descripcion?.trim()) continue;
