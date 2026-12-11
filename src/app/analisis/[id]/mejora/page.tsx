@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import { Loader } from "@/components/Loader";
+import { inicioDeFrase, etiquetaIntento } from "@/lib/codigos";
 import { ETIQUETAS_VEREDICTO, ETIQUETAS_MECANISMO } from "@/lib/etiquetas";
 import { MAX_INTENTOS_EXPLICACION, MAX_INTENTOS_PASAJE } from "@/lib/mejora-limites";
 import type { MejoraSesionExplicacion, MejoraSesionPasaje, IntentoMejoraExplicacion, IntentoMejoraPasaje } from "@/lib/types";
@@ -259,8 +260,9 @@ export default function MejoraPage({ params }: { params: Promise<{ id: string }>
                   key={h.id}
                   className={`mejora-tab${h.id === activeId ? " activa" : ""}`}
                   onClick={() => setActiveId(h.id)}
+                  title={h.cita}
                 >
-                  {h.id}
+                  {inicioDeFrase(h.cita, 5)}
                   {aplicadoId && (
                     <span className={`mejora-tab-marca ${confirmado ? "confirmada" : "sin-confirmar"}`}>
                       {confirmado ? "✓" : "●"}
@@ -368,7 +370,7 @@ export default function MejoraPage({ params }: { params: Promise<{ id: string }>
                         return (
                           <div key={intento.id} className={`mejora-intento${aplicado ? " aplicado" : ""}`}>
                             <div className="item-label">
-                              <span className="badge">{intento.id}</span>
+                              <span className="badge">{etiquetaIntento(intento.id)}</span>
                               <span className="badge">
                                 {ETIQUETAS_VEREDICTO[intento.veredicto] ?? intento.veredicto}
                               </span>
@@ -395,7 +397,7 @@ export default function MejoraPage({ params }: { params: Promise<{ id: string }>
                         return (
                           <div key={intento.id} className={`mejora-intento${aplicado ? " aplicado" : ""}`}>
                             <div className="item-label">
-                              <span className="badge">{intento.id}</span>
+                              <span className="badge">{etiquetaIntento(intento.id)}</span>
                               <span className="badge">
                                 {ETIQUETAS_MECANISMO[intento.mecanismo] ?? intento.mecanismo}
                               </span>

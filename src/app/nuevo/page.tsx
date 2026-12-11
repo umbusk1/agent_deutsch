@@ -1,13 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSetAppChrome } from "@/lib/appChrome";
 import { Loader } from "@/components/Loader";
+import { Ayuda } from "@/components/Ayuda";
+import { inicioDeFrase, limpiarCodigos, etiquetaAfirmacion } from "@/lib/codigos";
 import { MapaDependencias as VistaMapa, DibujoMapa } from "@/components/MapaDependencias";
 import { mapaAMarkdown } from "@/lib/mapa";
 import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
-import { ETIQUETA_CAMPO_VEREDICTO, ETIQUETAS_VEREDICTO, ETIQUETAS_MECANISMO } from "@/lib/etiquetas";
+import {
+  ETIQUETA_CAMPO_VEREDICTO,
+  ETIQUETAS_VEREDICTO,
+  ETIQUETAS_MECANISMO,
+  ETIQUETAS_TIPO_PROBLEMA,
+  ETIQUETAS_RESULTADO_VARIANTE,
+  ETIQUETAS_RELACION,
+  ETIQUETAS_DESCARTADA,
+  ETIQUETAS_ALCANCE,
+  ETIQUETA_ALGO_NUEVO,
+} from "@/lib/etiquetas";
 import type {
   Explicacion,
   Descartada,
@@ -644,6 +656,19 @@ export default function Home() {
 
   const wordCount = texto.trim() ? texto.trim().split(/\s+/).length : 0;
 
+  // Cómo se nombra en pantalla cada código interno de este análisis (PR1, E2, V3...): por el inicio de su frase.
+  const nombres = useMemo(() => {
+    const n: Record<string, string> = {};
+    for (const p of problemas) n[p.id] = inicioDeFrase(p.enunciado);
+    for (const e of explicaciones) n[e.id] = inicioDeFrase(e.resumen);
+    for (const v of variantesAceptadas) n[v.id] = inicioDeFrase(v.descripcion);
+    for (const m of pasajesPersuasivos) n[m.id] = inicioDeFrase(m.cita);
+    for (const q of problemasNuevos) n[q.id] = inicioDeFrase(q.enunciado);
+    for (const a of mapa?.afirmaciones ?? []) n[a.id] = etiquetaAfirmacion(a.id).toLowerCase();
+    return n;
+  }, [problemas, explicaciones, variantesAceptadas, pasajesPersuasivos, problemasNuevos, mapa]);
+  const sinCodigos = (texto: string) => limpiarCodigos(texto, nombres);
+
   useSetAppChrome(
     { steps: STEP_LABELS, activeIndex: step, furthestIndex: furthestStep, loading, onStepClick: (i) => { setError(null); setStep(i); } },
     rejected
@@ -764,22 +789,23 @@ export default function Home() {
               <div className="item-label">
                 <span>Fecha del artículo (opcional)</span>
               </div>
+              {/* Selector de fecha: guarda AAAA-MM-DD, que es lo que usa la Biblioteca para agrupar por mes. Una
+                  fecha vieja escrita a mano en otro formato se sigue mostrando como texto para no perderla. */}
               <input
-                type="text"
+                type={!metaFecha || /^\d{4}-\d{2}-\d{2}$/.test(metaFecha) ? "date" : "text"}
                 value={metaFecha}
                 onChange={(e) => setMetaFecha(e.target.value)}
-                placeholder="ej. 2026-09-06"
               />
             </div>
             <div>
               <div className="item-label">
-                <span>Apellido del autor (opcional)</span>
+                <span>Autor (opcional)</span>
               </div>
               <input
                 type="text"
                 value={metaAutor}
                 onChange={(e) => setMetaAutor(e.target.value)}
-                placeholder="ej. García"
+                placeholder="ej. Ana García"
               />
             </div>
             <div>
@@ -801,7 +827,7 @@ export default function Home() {
                 type="text"
                 value={metaTitulo}
                 onChange={(e) => setMetaTitulo(e.target.value)}
-                placeholder="ej. crisis-migratoria"
+                placeholder="ej. La crisis migratoria"
               />
             </div>
           </div>
@@ -830,7 +856,7 @@ export default function Home() {
               <p style={{ color: "var(--muted)", fontSize: "0.85rem", marginBottom: "0.5rem" }}>
                 Tu texto tiene aproximadamente <strong>{wordCount}</strong> palabras. El análisis
                 funciona mejor con artículos de hasta ~1,900 palabras; con textos más largos puede
-                tardar más y consumir más cuota de la API.
+                tardar más y costar más.
               </p>
               <p style={{ marginBottom: "1rem" }}>
                 {versionDeId
@@ -859,7 +885,10 @@ export default function Home() {
 
       {step === 1 && (
         <div className="card">
-          <h2>Problema que plantea el texto</h2>
+          <h2>
+            Problema que plantea el texto
+            <Ayuda clave="problema" />
+          </h2>
           <p className="loading" style={{ marginBottom: "1rem" }}>
             Detectado antes de buscar ninguna explicación. Poda o edita los que no te interesen — el
             siguiente paso solo busca explicaciones para los problemas que queden activos.
@@ -867,8 +896,9 @@ export default function Home() {
           {problemas.map((p) => (
             <div className="item" key={p.id} style={{ opacity: problemasExcluidos.has(p.id) ? 0.5 : 1 }}>
               <div className="item-label">
-                <span className="badge">
-                  {p.id} · {p.tipo === "maestro" ? "Maestro" : "Local"}
+                <span>
+                  <span className="badge">{ETIQUETAS_TIPO_PROBLEMA[p.tipo]}</span>
+                  <Ayuda clave="tipoProblema" />
                 </span>
                 <label className="checkbox-row">
                   <input
@@ -895,15 +925,16 @@ export default function Home() {
 
       {step === 2 && (
         <div className="card">
-          <h2>Explicaciones candidatas</h2>
+          <h2>
+            Explicaciones candidatas
+            <Ayuda clave="explicacion" />
+          </h2>
           {explicaciones.map((e) => {
             const problema = problemas.find((p) => p.id === e.problemaId);
             return (
               <div className="item" key={e.id}>
                 <div className="item-label">
-                  <span className="badge">
-                    {e.id} · resuelve {e.problemaId}
-                  </span>
+                  <span className="loading">Responde al problema:</span>
                   <label className="checkbox-row">
                     <input
                       type="checkbox"
@@ -916,7 +947,10 @@ export default function Home() {
                 {problema && <div className="quote">&ldquo;{problema.enunciado}&rdquo;</div>}
                 <div className="quote">&ldquo;{e.cita}&rdquo;</div>
                 <div className="item-label" style={{ marginTop: "0.5rem" }}>
-                  <span>Mecanismo general (la regularidad universal que invoca, sin actores ni hechos de este caso)</span>
+                  <span>
+                    La regla que usa
+                    <Ayuda clave="regla" />
+                  </span>
                 </div>
                 <textarea
                   value={e.mecanismoGeneral}
@@ -927,7 +961,10 @@ export default function Home() {
                   }
                 />
                 <div className="item-label" style={{ marginTop: "0.5rem" }}>
-                  <span>Aplicación específica (ese mecanismo aplicado a este caso concreto)</span>
+                  <span>
+                    Cómo la aplica aquí
+                    <Ayuda clave="aplicacion" />
+                  </span>
                 </div>
                 <textarea
                   value={e.resumen}
@@ -939,7 +976,8 @@ export default function Home() {
                 />
                 {e.puente.laguna && (
                   <p className="warning-note" style={{ marginTop: "0.5rem" }}>
-                    Conexión sin argumentar: {e.puente.justificacion}
+                    Conexión sin argumentar
+                    <Ayuda clave="conexionSinArgumentar" />: {sinCodigos(e.puente.justificacion)}
                   </p>
                 )}
               </div>
@@ -948,12 +986,15 @@ export default function Home() {
 
           {descartadas.length > 0 && (
             <div className="discarded-list">
-              <h3>Descartado (no son explicaciones)</h3>
+              <h3>
+                Descartado (no son explicaciones)
+                <Ayuda clave="descartado" />
+              </h3>
               {descartadas.map((d, i) => (
                 <div className="item" key={i}>
                   <div className="quote">&ldquo;{d.cita}&rdquo;</div>
                   <div>
-                    <span className="badge">{d.tipo}</span> {d.motivo}
+                    <span className="badge">{ETIQUETAS_DESCARTADA[d.tipo] ?? d.tipo}</span> {sinCodigos(d.motivo)}
                   </div>
                 </div>
               ))}
@@ -965,16 +1006,22 @@ export default function Home() {
 
       {step === 3 && (
         <div className="card">
-          <h2>Test: persuasión, variantes y resultados</h2>
+          <h2>
+            Test: persuasión, variantes y resultados
+            <Ayuda clave="pasoTest" />
+          </h2>
 
-          <h3>Pasajes con mecanismo de persuasión</h3>
+          <h3>
+            Pasajes que presionan al lector
+            <Ayuda clave="persuasion" />
+          </h3>
           <p className="loading" style={{ marginBottom: "1rem" }}>
-            Lectura independiente del Paso 1: identifica pasajes que le piden al lector dejar de cuestionar
+            Lectura aparte de los problemas y las explicaciones: busca pasajes que le piden al lector dejar de cuestionar
             una afirmación (por lealtad, urgencia, autoridad, tabú o vergüenza anticipada), y si esa carga
             reemplaza al argumento o solo lo acompaña.
           </p>
           {pasajesPersuasivos.length === 0 && (
-            <p className="loading">No se encontraron pasajes con mecanismo de persuasión de este tipo.</p>
+            <p className="loading">No se encontraron pasajes que presionen al lector de esta manera.</p>
           )}
           {pasajesDescartados > 0 && (
             <p className="warning-note">
@@ -986,7 +1033,7 @@ export default function Home() {
           {pasajesPersuasivos.map((m) => (
             <div className="item" key={m.id} style={{ opacity: pasajesExcluidos.has(m.id) ? 0.5 : 1 }}>
               <div className="item-label">
-                <span className="badge">{m.id}</span>
+                <span />
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
@@ -998,7 +1045,10 @@ export default function Home() {
               </div>
               <div className="quote">&ldquo;{m.cita}&rdquo;</div>
               <div className="item-label" style={{ marginTop: "0.5rem" }}>
-                <span>Mecanismo de persuasión</span>
+                <span>
+                  Qué hace con el argumento
+                  <Ayuda clave="abreCierra" />
+                </span>
               </div>
               <select
                 value={m.mecanismo}
@@ -1018,7 +1068,10 @@ export default function Home() {
                 <option value="AntiRacional">{ETIQUETAS_MECANISMO.AntiRacional}</option>
               </select>
               <div className="item-label" style={{ marginTop: "0.5rem" }}>
-                <span>Técnicas (una por línea)</span>
+                <span>
+                  Técnicas (una por línea)
+                  <Ayuda clave="tecnicas" />
+                </span>
               </div>
               <textarea
                 value={m.tecnicas.join("\n")}
@@ -1034,7 +1087,7 @@ export default function Home() {
                 }
               />
               <textarea
-                value={m.justificacion}
+                value={sinCodigos(m.justificacion)}
                 disabled={pasajesExcluidos.has(m.id)}
                 onChange={(ev) =>
                   setPasajesPersuasivos((prev) =>
@@ -1045,7 +1098,10 @@ export default function Home() {
             </div>
           ))}
 
-          <h3 style={{ marginTop: "1.5rem" }}>Mapa de dependencias</h3>
+          <h3 style={{ marginTop: "1.5rem" }}>
+            Mapa de dependencias
+            <Ayuda clave="mapa" />
+          </h3>
           <p className="loading" style={{ marginBottom: "1rem" }}>
             Lectura aparte del texto entero: qué afirmación necesita a cuál para llegar a lo que el texto quiere
             explicar. No cambia el resultado de las variantes; sirve para ver dónde la cadena está amarrada y dónde
@@ -1056,20 +1112,28 @@ export default function Home() {
           )}
           {mapa && <VistaMapa mapa={mapa} />}
 
-          <h3 style={{ marginTop: "1.5rem" }}>Variantes por explicación</h3>
+          <h3 style={{ marginTop: "1.5rem" }}>
+            Variantes por explicación
+            <Ayuda clave="variante" />
+          </h3>
           {explicaciones.map((e) => {
             const aceptadas = variantesAceptadas.filter((v) => v.explicacionId === e.id);
             const descartadasE = variantesDescartadas.filter((v) => v.explicacionId === e.id);
             if (aceptadas.length === 0 && descartadasE.length === 0) return null;
             return (
               <div className="item" key={e.id}>
-                <h3>
-                  {e.id}: {e.resumen}
-                </h3>
+                <h3>{e.resumen}</h3>
                 {aceptadas.map((v) => (
                   <div key={v.id} style={{ marginBottom: "0.6rem" }}>
                     <div className="item-label">
-                      <span className="badge">{v.id}</span>
+                      {v.tipo === "conocimiento_nuevo" ? (
+                        <span>
+                          <span className="badge">{ETIQUETA_ALGO_NUEVO}</span>
+                          <Ayuda clave="algoNuevo" />
+                        </span>
+                      ) : (
+                        <span />
+                      )}
                       <label className="checkbox-row">
                         <input
                           type="checkbox"
@@ -1095,7 +1159,7 @@ export default function Home() {
                   <div className="discarded-list">
                     {descartadasE.map((d, i) => (
                       <div key={i}>
-                        {d.descripcion} — <em>{d.motivo}</em>
+                        {d.descripcion} — <em>{sinCodigos(d.motivo)}</em>
                       </div>
                     ))}
                   </div>
@@ -1126,14 +1190,15 @@ export default function Home() {
             )
           ) : (
             <>
-              <h3 style={{ marginTop: "1.5rem" }}>Resultados</h3>
+              <h3 style={{ marginTop: "1.5rem" }}>
+                Resultados
+                <Ayuda clave="resultadoVariante" />
+              </h3>
               {veredictos.map((ve) => {
                 const e = explicaciones.find((x) => x.id === ve.explicacionId);
                 return (
                   <div className="item" key={ve.explicacionId}>
-                    <h3>
-                      {e?.id}: {e?.resumen}
-                    </h3>
+                    <h3>{e?.resumen}</h3>
                     {ve.veredicto === "SinSustitutoGenuino" && (
                       <p className="warning-note">
                         El paso anterior no logró generar ninguna variante que compitiera genuinamente por
@@ -1145,22 +1210,26 @@ export default function Home() {
                       const v = variantesAceptadas.find((x) => x.id === r.varianteId);
                       return (
                         <div key={r.varianteId} style={{ marginBottom: "0.4rem", fontSize: "0.85rem" }}>
-                          <span className="badge">{r.resultado}</span>{" "}
-                          {v?.tipo === "conocimiento_nuevo" && <span className="badge">conocimiento nuevo</span>}{" "}
+                          <span className="badge">{ETIQUETAS_RESULTADO_VARIANTE[r.resultado]}</span>{" "}
+                          {v?.tipo === "conocimiento_nuevo" && <span className="badge">{ETIQUETA_ALGO_NUEVO}</span>}{" "}
                           {v?.descripcion}
-                          <div style={{ color: "var(--muted)" }}>{r.justificacion}</div>
+                          <div style={{ color: "var(--muted)" }}>{sinCodigos(r.justificacion)}</div>
                         </div>
                       );
                     })}
                     {ve.resisteConocimientoNuevo && (
                       <p className="warning-note" style={{ marginTop: "0.5rem" }}>
-                        Conocimiento nuevo (aparte del {ETIQUETA_CAMPO_VEREDICTO.toLowerCase()} principal):{" "}
-                        <span className="badge">{ve.resisteConocimientoNuevo.resultado}</span>{" "}
-                        {ve.resisteConocimientoNuevo.justificacion}
+                        {ETIQUETA_ALGO_NUEVO} (aparte del {ETIQUETA_CAMPO_VEREDICTO.toLowerCase()} principal)
+                        <Ayuda clave="algoNuevo" />:{" "}
+                        <span className="badge">{ETIQUETAS_RESULTADO_VARIANTE[ve.resisteConocimientoNuevo.resultado]}</span>{" "}
+                        {sinCodigos(ve.resisteConocimientoNuevo.justificacion)}
                       </p>
                     )}
                     <div className="item-label" style={{ marginTop: "0.6rem" }}>
-                      <span>{ETIQUETA_CAMPO_VEREDICTO} principal</span>
+                      <span>
+                        {ETIQUETA_CAMPO_VEREDICTO} principal
+                        <Ayuda clave="resultado" />
+                      </span>
                     </div>
                     <select
                       value={ve.veredicto}
@@ -1180,7 +1249,7 @@ export default function Home() {
                       <option value="SinSustitutoGenuino">{ETIQUETAS_VEREDICTO.SinSustitutoGenuino}</option>
                     </select>
                     <textarea
-                      value={ve.justificacion}
+                      value={sinCodigos(ve.justificacion)}
                       onChange={(ev) =>
                         setVeredictos((prev) =>
                           prev.map((x) =>
@@ -1200,16 +1269,20 @@ export default function Home() {
 
       {step === 4 && (
         <div className="card">
-          <h2>Consecuencia: preguntas nuevas y relaciones</h2>
+          <h2>
+            Consecuencia: preguntas nuevas y relaciones
+            <Ayuda clave="pasoConsecuencia" />
+          </h2>
 
-          <h3>Preguntas nuevas que abren las explicaciones firmes</h3>
+          <h3>
+            Preguntas nuevas que abren las explicaciones firmes
+            <Ayuda clave="preguntasNuevas" />
+          </h3>
           {problemasNuevos.length === 0 && <p className="loading">No se generaron preguntas nuevas.</p>}
           {problemasNuevos.map((n) => (
             <div className="item" key={n.id}>
               <div className="item-label">
-                <span className="badge">
-                  {n.id} · {n.explicacionId}
-                </span>
+                <span className="loading">Sale de la explicación {nombres[n.explicacionId] ?? ""}</span>
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
@@ -1229,20 +1302,25 @@ export default function Home() {
               />
               <div className="item-label" style={{ marginTop: "0.4rem" }}>
                 <span>
-                  ¿El autor la reconoce? <span className="badge">{n.reconocidoPorAutor === "Si" ? "Sí" : "No"}</span>
+                  ¿El autor la reconoce?
+                  <Ayuda clave="autorReconoce" />{" "}
+                  <span className="badge">{n.reconocidoPorAutor === "Si" ? "Sí" : "No"}</span>
                 </span>
               </div>
-              <div style={{ color: "var(--muted)", fontSize: "0.85rem" }}>{n.justificacion}</div>
+              <div style={{ color: "var(--muted)", fontSize: "0.85rem" }}>{sinCodigos(n.justificacion)}</div>
             </div>
           ))}
 
           {alcances.length > 0 && (
             <div className="discarded-list">
-              <h3>Alcance de las explicaciones firmes</h3>
+              <h3>
+                Alcance de las explicaciones firmes
+                <Ayuda clave="alcance" />
+              </h3>
               {alcances.map((a) => (
                 <div className="item" key={a.explicacionId}>
                   <div className="item-label">
-                    <span className="badge">{a.explicacionId}</span>
+                    <span>{nombres[a.explicacionId] ?? "Explicación"}</span>
                   </div>
                   <select
                     value={a.tipo}
@@ -1256,11 +1334,11 @@ export default function Home() {
                       )
                     }
                   >
-                    <option value="Amplio">Amplio</option>
-                    <option value="Limitado">Limitado</option>
+                    <option value="Amplio">{ETIQUETAS_ALCANCE.Amplio}</option>
+                    <option value="Limitado">{ETIQUETAS_ALCANCE.Limitado}</option>
                   </select>
                   <textarea
-                    value={a.justificacion}
+                    value={sinCodigos(a.justificacion)}
                     onChange={(ev) =>
                       setAlcances((prev) =>
                         prev.map((x) =>
@@ -1274,15 +1352,18 @@ export default function Home() {
             </div>
           )}
 
-          <h3 style={{ marginTop: "1.5rem" }}>Relaciones entre explicaciones</h3>
+          <h3 style={{ marginTop: "1.5rem" }}>
+            Relaciones entre explicaciones
+            <Ayuda clave="relacion" />
+          </h3>
           {relaciones.length === 0 && (
             <p className="loading">No se encontraron explicaciones comparables entre sí.</p>
           )}
           {relaciones.map((r, i) => (
             <div className="item" key={i}>
               <div className="item-label">
-                <span className="badge">
-                  {r.explicacionAId} / {r.explicacionBId}
+                <span>
+                  {nombres[r.explicacionAId] ?? "Explicación"} y {nombres[r.explicacionBId] ?? "explicación"}
                 </span>
               </div>
               <select
@@ -1295,11 +1376,11 @@ export default function Home() {
                   )
                 }
               >
-                <option value="compite_con">compite_con</option>
-                <option value="complementa">complementa</option>
+                <option value="compite_con">{ETIQUETAS_RELACION.compite_con}</option>
+                <option value="complementa">{ETIQUETAS_RELACION.complementa}</option>
               </select>
               <textarea
-                value={r.justificacion}
+                value={sinCodigos(r.justificacion)}
                 onChange={(ev) =>
                   setRelaciones((prev) =>
                     prev.map((x, idx) => (idx === i ? { ...x, justificacion: ev.target.value } : x))

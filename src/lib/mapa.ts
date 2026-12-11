@@ -1,6 +1,7 @@
 import { asArray } from "./safe-array";
 import { verificarCita } from "./versiones-citas";
 import type { AfirmacionMapa, MapaDependencias } from "./types";
+import { etiquetaAfirmacion, limpiarCodigos } from "./codigos";
 
 /** Lo que devuelve el modelo, antes de limpiarlo (ver mapaDependenciasPrompt en prompts-mapa.ts). */
 export type MapaBruto = {
@@ -239,6 +240,14 @@ export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flec
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export function mapaAMarkdown(mapa: MapaDependencias): string {
+  // En el reporte las afirmaciones se nombran "Afirmación 4", no "A4" (ver lib/codigos.ts).
+  const nombres = Object.fromEntries(mapa.afirmaciones.map((a) => [a.id, etiquetaAfirmacion(a.id).toLowerCase()]));
+  const limpiar = (t: string) => limpiarCodigos(t, nombres);
+  const num = (id: string) => id.match(/\d+/)?.[0] ?? id;
+  const lista = (ids: string[]) => {
+    const n = ids.map(num);
+    return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} y ${n[n.length - 1]}`;
+  };
   const l: string[] = [];
   l.push("## Mapa de dependencias", "");
   l.push(
@@ -248,14 +257,17 @@ export function mapaAMarkdown(mapa: MapaDependencias): string {
   if (mapa.esPregunta) {
     l.push("El texto plantea una pregunta más que una explicación, así que lo mapeado es el argumento que lleva a esa pregunta.", "");
   }
-  l.push(`**Lo que quiere explicar${mapa.queSeExplica.inferido ? " (lectura del Agente, el texto no lo dice)" : ""}:** ${mapa.queSeExplica.enunciado}`, "");
+  l.push(`**Lo que quiere explicar${mapa.queSeExplica.inferido ? " (lectura del Agente, el texto no lo dice)" : ""}:** ${limpiar(mapa.queSeExplica.enunciado)}`, "");
 
   l.push("**Afirmaciones**", "");
   for (const a of mapa.afirmaciones) {
-    const apoyo = a.necesita.length > 0 ? ` (necesita ${a.necesita.join(", ")})` : "";
+    const apoyo =
+      a.necesita.length > 0
+        ? ` (necesita ${a.necesita.length === 1 ? "la afirmación" : "las afirmaciones"} ${lista(a.necesita)})`
+        : "";
     const llega = a.llegaALoQueSeExplica ? " → llega a lo que se quiere explicar" : "";
     const riesgo = a.id === mapa.riesgo.afirmacionId ? " (dice cómo ponerlo a prueba)" : "";
-    l.push(`- ${a.id}: ${a.enunciado}${apoyo}${llega}${riesgo}`);
+    l.push(`- ${etiquetaAfirmacion(a.id)}: ${limpiar(a.enunciado)}${apoyo}${llega}${riesgo}`);
   }
   l.push("");
 
@@ -264,19 +276,21 @@ export function mapaAMarkdown(mapa: MapaDependencias): string {
     mapa.riesgo.descripcion;
   if (hayRevision) {
     l.push("**Revisión**", "");
-    for (const d of mapa.detallesSueltos) l.push(`- Detalle suelto, ${d.afirmacionId}: ${d.razon}`);
-    for (const s of mapa.saltos) l.push(`- Salto antes de ${s.afirmacionId}: falta "${s.piezaFaltante}". ${s.razon}`.trim());
-    for (const f of mapa.flechasFlojas) l.push(`- Flecha floja ${f.desde} → ${f.hacia}: ${f.ejemploCambio}`);
-    for (const c of mapa.alcance) l.push(`- Alcance: ${c}`);
+    for (const d of mapa.detallesSueltos) l.push(`- Detalle suelto, afirmación ${num(d.afirmacionId)}: ${limpiar(d.razon)}`);
+    for (const s of mapa.saltos)
+      l.push(`- Salto antes de la afirmación ${num(s.afirmacionId)}: falta "${limpiar(s.piezaFaltante)}". ${limpiar(s.razon)}`.trim());
+    for (const f of mapa.flechasFlojas)
+      l.push(`- Flecha floja de la afirmación ${num(f.desde)} a la ${num(f.hacia)}: ${limpiar(f.ejemploCambio)}`);
+    for (const c of mapa.alcance) l.push(`- Alcance: ${limpiar(c)}`);
     if (mapa.riesgo.descripcion) {
-      l.push(`- ${mapa.riesgo.presente ? "Riesgo a la vista" : "Riesgo sin decir"}: ${mapa.riesgo.descripcion}`);
+      l.push(`- ${mapa.riesgo.presente ? "Riesgo a la vista" : "Riesgo sin decir"}: ${limpiar(mapa.riesgo.descripcion)}`);
     }
     l.push("");
   }
 
   if (mapa.sugerencias.length > 0) {
     l.push("**Cómo mejorar el texto**", "");
-    for (const s of mapa.sugerencias) l.push(`- ${s.sobre ? `${s.sobre}: ` : ""}${s.sugerencia}`);
+    for (const s of mapa.sugerencias) l.push(`- ${s.sobre ? `${limpiar(s.sobre)}: ` : ""}${limpiar(s.sugerencia)}`);
     l.push("");
   }
   return l.join("\n").trimEnd();

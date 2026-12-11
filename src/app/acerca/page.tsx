@@ -1,4 +1,5 @@
 import { ETIQUETA_CAMPO_VEREDICTO, ETIQUETAS_VEREDICTO, ETIQUETAS_MECANISMO } from "@/lib/etiquetas";
+import { GLOSARIO, ORDEN_GLOSARIO, type EntradaGlosario } from "@/lib/glosario";
 
 export default function AcercaDe() {
   return (
@@ -43,53 +44,67 @@ export default function AcercaDe() {
           dos voces que el agente hoy no distingue explícitamente.
         </p>
 
-        <h2>Cómo funciona: son cinco etapas</h2>
+        <h2>Cómo funciona: son seis pasos</h2>
 
-        <ul>
+        <p>
+          Son los mismos seis pasos numerados que ves arriba de la pantalla mientras haces un análisis. Al terminar
+          cada paso puedes revisar lo que encontró el agente, corregirlo o excluir lo que no te interese antes de
+          seguir. Si una palabra no te queda clara, toca el signo <strong>?</strong> que aparece junto a ella: abre
+          una explicación corta con un ejemplo. Todas esas explicaciones están juntas en el glosario, al final de
+          esta página.
+        </p>
+
+        <ol>
           <li>
-            <strong>Problema:</strong> antes de mirar ninguna explicación, el agente busca el conflicto real
-            que el texto plantea: una tensión entre lo que se esperaría y lo que se observa, o dos ideas que
-            no pueden ser ambas ciertas. Si no encuentra ninguno, el análisis se detiene ahí; sin problema no
-            hay nada que explicar.
+            <strong>Texto:</strong> pegas el texto que quieres analizar y le pones un título corto, que es lo que
+            verán los demás en la Biblioteca. El autor, el medio y la fecha son opcionales. Antes de empezar, el
+            agente te dice cuántas palabras tiene el texto y te pide confirmar.
           </li>
           <li>
-            <strong>Explicación:</strong> para cada problema encontrado, busca si el texto ofrece una
-            respuesta genuina, y la separa en dos capas: el mecanismo general que invoca (la regla
-            universal, sin nombres ni casos concretos) y su aplicación específica al caso del texto. Esa
-            separación es la que después permite poner a prueba el mecanismo sin quedar atado a los
-            detalles superficiales del ejemplo.
+            <strong>Problema:</strong> antes de mirar ninguna explicación, el agente busca el problema real
+            que el texto plantea: algo que no cuadra entre lo que se esperaría y lo que pasa, o dos ideas que
+            no pueden ser ciertas a la vez. Distingue el problema central de los secundarios. Si no encuentra
+            ninguno, el análisis se detiene ahí: sin problema no hay nada que explicar.
           </li>
           <li>
-            <strong>Test:</strong> la etapa central. El agente genera variantes de cada explicación,
-            sustituyendo un detalle a la vez, y observa si el argumento sigue funcionando igual de bien. De
-            ahí sale el {ETIQUETA_CAMPO_VEREDICTO.toLowerCase()}: <strong>{ETIQUETAS_VEREDICTO.DificilDeVariar}</strong> (resistió los intentos de sustituirla;
-            es evidencia real a favor, aunque nunca una prueba definitiva, ya que solo se probó un número
-            limitado de alternativas), <strong>{ETIQUETAS_VEREDICTO.FacilDeVariar}</strong> (se encontró un sustituto que
-            funciona igual, señal de que el detalle no estaba haciendo un trabajo necesario), o{" "}
-            <strong>{ETIQUETAS_VEREDICTO.SinSustitutoGenuino}</strong> (no se logró generar ningún rival real para ponerla a
-            prueba, algo distinto de &ldquo;{ETIQUETAS_VEREDICTO.DificilDeVariar}&rdquo;: simplemente no llegó a probarse). En
-            esta misma etapa, el agente revisa también si el texto usa recursos retóricos que le cierran el
-            paso al lector (apelar a la vergüenza, a la lealtad, a un tabú) en vez de invitarlo a examinar
-            el argumento por sus propios méritos, y si la analogía o imagen central de una explicación carga
-            más peso persuasivo del que el mecanismo lógico realmente sostiene.
+            <strong>Explicación:</strong> para cada problema, busca si el texto da una respuesta de verdad, y la
+            separa en dos partes: <em>la regla que usa</em> (la idea general, sin nombres ni datos de este caso) y{" "}
+            <em>cómo la aplica aquí</em>. Esa separación es la que después permite poner a prueba la regla sin
+            quedar atado a los detalles del ejemplo. Lo que parece explicación pero solo narra, describe o
+            juzga queda aparte, como descartado.
           </li>
           <li>
-            <strong>Consecuencia:</strong> para las explicaciones que sobrevivieron el Test, el agente
-            pregunta qué preguntas nuevas abren, si el propio autor las reconoce o las deja de lado, y si su
-            misma lógica alcanzaría para explicar otros casos que el autor no menciona. También revisa cómo
-            se relacionan las distintas explicaciones del texto entre sí: si compiten por el mismo terreno o
-            se complementan.
+            <strong>Test:</strong> el paso central, con tres partes. Primero, el agente busca los pasajes que
+            presionan al lector para que deje de cuestionar algo (apelando a la vergüenza, la lealtad, la
+            urgencia, la autoridad o un tabú) en vez de darle razones, y dice si cada pasaje abre o cierra el
+            argumento. Segundo, dibuja el mapa de dependencias: qué afirmación del texto necesita a cuál para
+            llegar a lo que el texto quiere explicar, y dónde hay saltos o flechas flojas. Tercero, arma
+            variantes de cada explicación, cambiando un detalle a la vez, y mira si sigue funcionando igual de
+            bien. De ahí sale el {ETIQUETA_CAMPO_VEREDICTO.toLowerCase()}:{" "}
+            <strong>{ETIQUETAS_VEREDICTO.DificilDeVariar}</strong> (ningún cambio funcionó igual de bien; es
+            una buena señal, nunca una prueba definitiva, porque solo se probaron algunas alternativas),{" "}
+            <strong>{ETIQUETAS_VEREDICTO.FacilDeVariar}</strong> (un cambio funcionó igual, señal de que ese
+            detalle sobraba), <strong>{ETIQUETAS_VEREDICTO.Mixta}</strong> (algunos cambios la rompieron y
+            otros no) o <strong>{ETIQUETAS_VEREDICTO.SinSustitutoGenuino}</strong> (no se logró armar ningún
+            cambio que compitiera de verdad, algo distinto de &ldquo;{ETIQUETAS_VEREDICTO.DificilDeVariar}
+            &rdquo;: simplemente no llegó a probarse).
           </li>
           <li>
-            <strong>Reporte:</strong> la síntesis final, en prosa ordinaria, sin tecnicismos ni nombres de
-            método. Abre con un resumen neutral del texto (qué plantea, en sus propios términos, sin
-            adelantar ninguna crítica), y a partir de ahí desarrolla, explicación por explicación, qué tan
-            bien construida está cada una, qué preguntas deja abiertas, y cómo trata el texto al lector
-            cuando podría cuestionarlo. Sirve tanto para leer con más cuidado el trabajo de otro como para
-            revisar el propio: más de un análisis ha terminado señalando, con precisión, en qué punto exacto
-            un argumento propio se apoyaba en una imagen persuasiva en vez de en un mecanismo real.
+            <strong>Consecuencia:</strong> para las explicaciones firmes, el agente pregunta qué preguntas
+            nuevas abren y si el propio autor las reconoce o las deja de lado, y si la misma idea alcanzaría
+            para explicar otros casos que el texto no menciona (su alcance). También revisa cómo se llevan las
+            explicaciones entre sí: si compiten o se complementan.
           </li>
-        </ul>
+          <li>
+            <strong>Reporte:</strong> el resumen final, en prosa ordinaria, sin tecnicismos ni nombres de
+            método. Es una auditoría del texto, no una carta a quien lo escribió: abre con un resumen neutral
+            de lo que plantea, revisa explicación por explicación qué tan bien construida está, qué preguntas
+            deja abiertas y cómo trata al lector cuando podría cuestionarlo, e incluye el mapa de dependencias
+            con ideas para mejorar el texto. El análisis se guarda en la Biblioteca y puedes descargar el
+            reporte y los datos del análisis. Sirve tanto para leer con más cuidado el trabajo de otro como para
+            revisar el propio.
+          </li>
+        </ol>
 
         <h2>Un ejemplo real</h2>
 
@@ -100,10 +115,10 @@ export default function AcercaDe() {
         </p>
 
         <p>
-          El agente primero separa el mecanismo general (quien sostiene económicamente a otro, sin
-          obligarlo a producir, igual conserva la capacidad de retirar ese sostén, y la usa para exigir
-          ajuste a sus preferencias) de la aplicación concreta (la analogía con la mascota). Después, en
-          Test, genera sustitutos del detalle específico: ¿y si en vez de exigir simpatía y belleza,
+          El agente primero separa la regla que usa (quien sostiene económicamente a otro, sin obligarlo a
+          producir, igual puede retirarle ese sostén, y lo usa para exigirle que se ajuste a sus gustos) de
+          cómo la aplica aquí (la comparación con la mascota). Después, en
+          el Test, cambia ese detalle por otros: ¿y si en vez de exigir simpatía y belleza,
           exigieran lealtad ideológica? ¿O que produjeras datos útiles para sus sistemas? ¿O que consumieras
           lo que ellos mismos producen? En los tres casos, la explicación siguió funcionando exactamente
           igual: el detalle concreto resultó intercambiable, señal de que no estaba haciendo un trabajo
@@ -145,12 +160,41 @@ export default function AcercaDe() {
         </p>
 
         <p>
-          <strong>TextoV2.</strong> Los cambios que aplicas se ensamblan de forma mecánica sobre tu texto
+          <strong>Texto con tus cambios.</strong> Los cambios que aplicas se colocan de forma mecánica sobre tu texto
           original: tu redacción reemplaza el fragmento exacto que trabajaste y todo lo demás queda igual.
           El agente no reescribe nada. Debajo del texto, la lista &ldquo;Cambios aplicados&rdquo; muestra el
           antes, el después y el resultado real de cada cambio, para que quede claro qué quedó{" "}
           {ETIQUETAS_VEREDICTO.DificilDeVariar} y qué no.
         </p>
+
+        <h2 id="glosario">Glosario: las palabras que vas a ver</h2>
+        <p>
+          Todas usan el mismo ejemplo inventado: un artículo dice que los alquileres de una ciudad subieron mucho
+          porque los dueños prefieren alquilar los pisos a turistas por días.
+        </p>
+        <dl className="glosario">
+          {ORDEN_GLOSARIO.map((clave) => {
+            const e: EntradaGlosario = GLOSARIO[clave];
+            return (
+              <div key={clave}>
+                <dt>{e.termino}</dt>
+                <dd>
+                  {e.explicacion}
+                  {e.puntos && (
+                    <ul>
+                      {e.puntos.map((p) => (
+                        <li key={p}>{p}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <span className="ayuda-ejemplo">
+                    <em>Ejemplo:</em> {e.ejemplo}
+                  </span>
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
       </div>
     </div>
   );
