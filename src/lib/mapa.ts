@@ -245,7 +245,7 @@ export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flec
 export function rotuloSugerencia(sobre: string | undefined, nombres: Record<string, string> = {}): string {
   const t = (sobre ?? "").trim();
   if (!t) return "";
-  const n = (id: string) => id.match(/\d+/)?.[0] ?? id;
+  const n = (id: string | undefined) => id?.match(/\d+/)?.[0] ?? id ?? "";
   const ids = t.match(/\bA\d+\b/gi) ?? [];
   let rotulo: string;
   if (/^riesgo\b/i.test(t)) rotulo = "Cómo ponerlo a prueba";
