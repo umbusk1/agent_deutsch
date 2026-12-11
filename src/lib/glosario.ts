@@ -4,7 +4,7 @@
  * glosario de "Acerca de", así que una explicación se corrige en un solo lugar.
  *
  * Todos los ejemplos usan el mismo caso inventado, para que se puedan leer seguidos: un artículo dice que los
- * alquileres de una ciudad subieron mucho porque los dueños prefieren alquilar los pisos a turistas por días.
+ * alquileres de una ciudad subieron mucho porque los dueños prefieren alquilar los apartamentos a turistas por días.
  *
  * Solo es texto de PRESENTACIÓN: no cambia ningún valor interno ni lo que se le pide al modelo.
  */
@@ -31,7 +31,7 @@ export const GLOSARIO = {
       "Problema central: el principal, el que organiza todo el texto.",
       "Problema secundario: uno más pequeño que el texto resuelve en el camino hacia el central.",
     ],
-    ejemplo: "Central: ¿por qué subieron los alquileres? Secundario: ¿por qué hay menos pisos libres si no se derribó ninguno?",
+    ejemplo: "Central: ¿por qué subieron los alquileres? Secundario: ¿por qué hay menos apartamentos libres si no se derribó ninguno?",
   },
   explicacion: {
     termino: "Explicación",
@@ -48,13 +48,13 @@ export const GLOSARIO = {
   aplicacion: {
     termino: "Cómo la aplica aquí",
     explicacion: "Esa misma regla, aplicada a los hechos concretos del texto.",
-    ejemplo: "Alquilar a turistas paga más, así que quedan menos pisos para quienes viven en la ciudad.",
+    ejemplo: "Alquilar a turistas paga más, así que quedan menos apartamentos para quienes viven en la ciudad.",
   },
   conexionSinArgumentar: {
     termino: "Conexión sin argumentar",
     explicacion:
       "La explicación resuelve un problema secundario, pero el texto no dice cómo eso ayuda a resolver el problema central. Lo da por hecho.",
-    ejemplo: "Explica por qué hay menos pisos libres, pero no por qué eso basta para que los precios se dupliquen.",
+    ejemplo: "Explica por qué hay menos apartamentos libres, pero no por qué eso basta para que los precios se dupliquen.",
   },
   descartado: {
     termino: "Descartado",
@@ -70,7 +70,7 @@ export const GLOSARIO = {
     termino: "Pasaje que presiona al lector",
     explicacion:
       "Una parte del texto que le pide al lector dejar de cuestionar algo. En vez de dar razones, apela a la lealtad, la urgencia, la autoridad, un tabú o la vergüenza.",
-    ejemplo: "«Nadie decente puede defender a los dueños de pisos turísticos.»",
+    ejemplo: "«Nadie decente puede defender a los dueños de apartamentos turísticos.»",
   },
   abreCierra: {
     termino: "Abre o cierra el argumento",
@@ -91,7 +91,7 @@ export const GLOSARIO = {
     termino: "Variante",
     explicacion:
       "Una versión de la explicación en la que se cambia un solo detalle por otro, para ver si el detalle original de verdad hacía falta.",
-    ejemplo: "¿Y si en vez de turistas fueran estudiantes los que ocupan los pisos?",
+    ejemplo: "¿Y si en vez de turistas fueran estudiantes los que ocupan los apartamentos?",
   },
   resultadoVariante: {
     termino: "El cambio la rompe o aguanta el cambio",
@@ -149,7 +149,7 @@ export const GLOSARIO = {
     termino: "Mapa de dependencias",
     explicacion:
       "Un dibujo de qué afirmación del texto necesita a cuál para llegar a lo que el texto quiere explicar. Cada flecha quiere decir «esto hace falta para lo siguiente».",
-    ejemplo: "«Hay menos pisos libres» necesita a «los dueños alquilan a turistas» para sostenerse.",
+    ejemplo: "«Hay menos apartamentos libres» necesita a «los dueños alquilan a turistas» para sostenerse.",
   },
   queSeExplica: {
     termino: "Lo que quiere explicar",
@@ -187,7 +187,7 @@ export const GLOSARIO = {
       "Riesgo a la vista: el texto lo dice.",
       "Riesgo sin decir: el texto no lo dice.",
     ],
-    ejemplo: "«Si se limitan los pisos turísticos y los alquileres no bajan, esta explicación estaría equivocada.»",
+    ejemplo: "«Si se limitan los apartamentos turísticos y los alquileres no bajan, esta explicación estaría equivocada.»",
   },
   argumentoHilado: {
     termino: "Cómo está hilado el argumento",

@@ -170,7 +170,7 @@ export default function AcercaDe() {
         <h2 id="glosario">Glosario: las palabras que vas a ver</h2>
         <p>
           Todas usan el mismo ejemplo inventado: un artículo dice que los alquileres de una ciudad subieron mucho
-          porque los dueños prefieren alquilar los pisos a turistas por días.
+          porque los dueños prefieren alquilar los apartamentos a turistas por días.
         </p>
         <dl className="glosario">
           {ORDEN_GLOSARIO.map((clave) => {
