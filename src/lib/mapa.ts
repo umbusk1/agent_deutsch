@@ -239,6 +239,27 @@ export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flec
 // a Claude, para que diga exactamente lo mismo que el dibujo.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// "sobre" de una sugerencia, convertido en un rótulo para el lector. El mapa lo pide en formas fijas ("A4",
+// "salto antes de A6", "flecha A2-A3", "detalle suelto A3", "riesgo", "alcance"); sin esto el reporte mostraba
+// rótulos crudos como "flecha afirmación 2-afirmación 3" o "riesgo:" (prueba de Moisés, dic 2026).
+export function rotuloSugerencia(sobre: string | undefined, nombres: Record<string, string> = {}): string {
+  const t = (sobre ?? "").trim();
+  if (!t) return "";
+  const n = (id: string) => id.match(/\d+/)?.[0] ?? id;
+  const ids = t.match(/\bA\d+\b/gi) ?? [];
+  let rotulo: string;
+  if (/^riesgo\b/i.test(t)) rotulo = "Cómo ponerlo a prueba";
+  else if (/^alcance\b/i.test(t)) rotulo = "Alcance";
+  else if (/flecha/i.test(t) && ids.length >= 2) rotulo = `Flecha floja de la afirmación ${n(ids[0])} a la ${n(ids[1])}`;
+  else if (/salto/i.test(t) && ids.length >= 1) rotulo = `Salto antes de la afirmación ${n(ids[0])}`;
+  else if (/detalle\s+suelto/i.test(t) && ids.length >= 1) rotulo = `Detalle suelto en la afirmación ${n(ids[0])}`;
+  else if (/^A\d+$/i.test(t)) rotulo = `Afirmación ${n(t)}`;
+  else if (/^(A\d+)(\s*(,|y)\s*A\d+)+$/i.test(t))
+    rotulo = `Afirmaciones ${ids.slice(0, -1).map(n).join(", ")} y ${n(ids[ids.length - 1])}`;
+  else rotulo = limpiarCodigos(t, nombres);
+  return rotulo.charAt(0).toUpperCase() + rotulo.slice(1);
+}
+
 // adicionales: sugerencias que el cierre del reporte agrega para hallazgos de las otras secciones que el mapa no
 // cubre (ver step7EnsamblajePrompt). Se suman a la misma lista "Cómo mejorar el texto".
 export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: string; sugerencia: string }[] = []): string {
@@ -293,7 +314,10 @@ export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: stri
   const sugerencias = [...mapa.sugerencias, ...adicionales];
   if (sugerencias.length > 0) {
     l.push("**Cómo mejorar el texto**", "");
-    for (const s of sugerencias) l.push(`- ${s.sobre ? `${limpiar(s.sobre)}: ` : ""}${limpiar(s.sugerencia)}`);
+    for (const s of sugerencias) {
+      const rotulo = rotuloSugerencia(s.sobre, nombres);
+      l.push(`- ${rotulo ? `**${rotulo}:** ` : ""}${limpiar(s.sugerencia)}`);
+    }
     l.push("");
   }
   return l.join("\n").trimEnd();
@@ -303,6 +327,9 @@ export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: stri
 export function sugerenciasAMarkdown(sugerencias: { sobre: string; sugerencia: string }[]): string {
   if (sugerencias.length === 0) return "";
   const l = ["## Cómo mejorar el texto", ""];
-  for (const s of sugerencias) l.push(`- ${s.sobre ? `${s.sobre}: ` : ""}${s.sugerencia}`);
+  for (const s of sugerencias) {
+    const rotulo = rotuloSugerencia(s.sobre);
+    l.push(`- ${rotulo ? `**${rotulo}:** ` : ""}${s.sugerencia}`);
+  }
   return l.join("\n");
 }

@@ -61,6 +61,33 @@ function balanceDePruebas(explicaciones: Explicacion[], veredictos: Veredicto[])
   };
 }
 
+// Palabras de uso frecuente en inglés que no existen en español. Una de ellas suelta en la prosa del reporte es
+// un desliz del modelo (caso real, dic 2026: "sino que also delimitan" en el resumen inicial). Se ignora lo que
+// va entre comillas o en cursiva, porque una cita literal puede estar en el idioma original.
+const INGLES_SUELTO =
+  /\b(also|the|however|which|although|whereas|therefore|moreover|furthermore|because|without|between|through|would|should|could|these|those|while|where|whose)\b/i;
+
+function tieneInglesSuelto(texto: string | undefined): boolean {
+  if (!texto) return false;
+  const sinCitas = texto
+    .replace(/"[^"]*"/g, " ")
+    .replace(/“[^”]*”/g, " ")
+    .replace(/«[^»]*»/g, " ")
+    .replace(/\*[^*]+\*/g, " ");
+  return INGLES_SUELTO.test(sinCitas);
+}
+
+// El cierre a veces arranca repitiendo la frase de la cuenta, que ya se muestra justo encima. Si lo hace, se le
+// quita esa repetición en código y el cierre empieza por lo que sigue.
+function quitarCuentaRepetida(cierre: string, frase: string): string {
+  const base = frase.replace(/\.\s*$/, "").trim();
+  const texto = cierre.trim();
+  if (!base || !texto.toLowerCase().startsWith(base.toLowerCase())) return cierre;
+  const resto = texto.slice(base.length).replace(/^[\s:;,.—–-]+/, "");
+  if (!resto) return cierre;
+  return resto.charAt(0).toUpperCase() + resto.slice(1);
+}
+
 function limpiarSugerencias(bruto: unknown, maximo: number): SugerenciaAdicional[] {
   return asArray(bruto as SugerenciaAdicional[] | undefined)
     .filter((x) => typeof x?.sugerencia === "string" && x.sugerencia.trim())
@@ -172,8 +199,11 @@ export async function POST(request: Request) {
       campo: K,
       llamar: () => Promise<Record<K, string>>
     ): Promise<Record<K, string> | null> {
-      if (resultado[campo]?.trim()) return null;
-      console.error(`[step7] "${campo}" vino vacía, reintentando esa llamada una vez...`);
+      const valor = resultado[campo];
+      if (valor?.trim() && !tieneInglesSuelto(valor)) return null;
+      console.error(
+        `[step7] "${campo}" vino ${valor?.trim() ? "con una palabra en inglés suelta" : "vacía"}, reintentando esa llamada una vez...`
+      );
       return llamar();
     }
 
@@ -212,8 +242,13 @@ export async function POST(request: Request) {
     // suelto de ella, así que si alguno de los tres vino vacío se reintenta la llamada entera una vez
     // (transicion queda afuera de este chequeo: es opcional por diseño, el propio prompt permite dejarla
     // en blanco si las secciones ya fluyen bien solas).
-    if (![ensamblajeResult.resumenInicial, ensamblajeResult.introduccion, ensamblajeResult.cierre].every((v) => v?.trim())) {
-      console.error("[step7] resumenInicial/introduccion/cierre vino vacío, reintentando el ensamblaje una vez...");
+    // También se reintenta si alguna de las piezas trae una palabra en inglés suelta (ver tieneInglesSuelto).
+    const piezasEnsamblaje = (r: ResultadoEnsamblaje) => [r.resumenInicial, r.introduccion, r.transicion, r.cierre];
+    if (
+      ![ensamblajeResult.resumenInicial, ensamblajeResult.introduccion, ensamblajeResult.cierre].every((v) => v?.trim()) ||
+      piezasEnsamblaje(ensamblajeResult).some(tieneInglesSuelto)
+    ) {
+      console.error("[step7] resumenInicial/introduccion/cierre vino vacío o con inglés suelto, reintentando el ensamblaje una vez...");
       ensamblajeResult = await callTool<ResultadoEnsamblaje>({ ...ensamblajePrompt, effort: "medium" });
     }
 
@@ -232,7 +267,7 @@ export async function POST(request: Request) {
       ensamblajeResult.transicion?.trim() || null,
       conAviso(persuasionResult.seccionPersuasion, "seccionPersuasion"),
       balance ? `**Resultado de las pruebas:** ${balance.frase}` : null,
-      conAviso(ensamblajeResult.cierre, "cierre"),
+      conAviso(balance ? quitarCuentaRepetida(ensamblajeResult.cierre ?? "", balance.frase) : ensamblajeResult.cierre, "cierre"),
     ]
       .filter((parte): parte is string => Boolean(parte?.trim()))
       .join("\n\n");

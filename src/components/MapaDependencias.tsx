@@ -1,6 +1,6 @@
 "use client";
 
-import { armarDibujo, type FlechaDibujo, type NodoDibujo } from "@/lib/mapa";
+import { armarDibujo, rotuloSugerencia, type FlechaDibujo, type NodoDibujo } from "@/lib/mapa";
 import type { MapaDependencias as Mapa } from "@/lib/types";
 import { Ayuda } from "@/components/Ayuda";
 import { etiquetaAfirmacion, limpiarCodigos } from "@/lib/codigos";
@@ -340,7 +340,7 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
           <ul>
             {mapa.sugerencias.map((s, i) => (
               <li key={i}>
-                {s.sobre && <strong>{limpiar(s.sobre)}: </strong>}
+                {s.sobre && <strong>{rotuloSugerencia(s.sobre, nombres)}: </strong>}
                 {limpiar(s.sugerencia)}
               </li>
             ))}

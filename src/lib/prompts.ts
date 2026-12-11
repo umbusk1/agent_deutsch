@@ -1585,6 +1585,8 @@ no sostienen nada por mérito propio.
   pasaje sí se sostiene por mérito propio — por ejemplo: "el pasaje describe con precisión verificable qué hace
   la aplicación, pero cierra con 'X', una frase que no dice qué acción concreta constituye ese compromiso."
 
+${REGLA_IDIOMA}
+
 Redáctalos en prosa crítica común, completamente en español, sin jerga técnica. Nunca uses las palabras "meme",
 "racional", "anti-racional" ni "mixto", y nunca menciones a David Deutsch.
 
@@ -1662,7 +1664,9 @@ ${balance.explicaciones.map((x) => `- ${x.explicacion}: ${x.resultado}`).join("\
 Justo antes de tu cierre, el reporte va a mostrar esta frase, armada en código: "${balance.frase}". Tu cierre no
 puede contradecirla. Si nombras o cuentas explicaciones según su resultado, usa exactamente los resultados de
 esta lista. Una explicación "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}" nunca se cuenta entre las frágiles ni
-entre las firmes: es una pregunta abierta. No repitas la cuenta, que ya la da esa frase.
+entre las firmes: es una pregunta abierta. No repitas la cuenta, que ya la da esa frase: el cierre no empieza
+con "De las N explicaciones..." ni vuelve a dar números de resultados; empieza directamente por lo que esos
+resultados significan para el texto.
 `
     : "";
 
@@ -1720,6 +1724,10 @@ pocas palabras llanas (por ejemplo "la presión social" o "el supuesto cultural"
 No inventes hallazgos que no estén en las secciones.
 
 ${REGLA_AUDITORIA_NEUTRA}
+
+${REGLA_IDIOMA} Ninguna palabra suelta en inglés ni en otro idioma dentro de tu prosa (por ejemplo "also", "and",
+"however"): si el texto original está en otro idioma, tradúcelo todo; solo las citas literales entre comillas
+pueden quedar en su idioma.
 
 Todo en español, prosa llana, sin jerga. NUNCA menciones a David Deutsch, Karl Popper, "difícil de variar",
 "falsable", "conjetura", "meme", "racional" ni "anti-racional". En las partes B y C no inventes hallazgos que no
