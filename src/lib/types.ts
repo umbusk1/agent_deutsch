@@ -27,7 +27,7 @@ export type Explicacion = {
 
 export type Descartada = {
   cita: string;
-  tipo: "narracion" | "descripcion" | "juicio_normativo";
+  tipo: "narracion" | "descripcion" | "juicio_normativo" | "distincion_conceptual";
   motivo: string;
 };
 

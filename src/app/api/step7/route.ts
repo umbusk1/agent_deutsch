@@ -1,8 +1,99 @@
 import { NextResponse } from "next/server";
 import { callTool } from "@/lib/anthropic";
-import { step7PrincipalPrompt, step7PersuasionPrompt, step7EnsamblajePrompt } from "@/lib/prompts";
+import {
+  step7PrincipalPrompt,
+  step7PersuasionPrompt,
+  step7EnsamblajePrompt,
+  type BalanceDePruebas,
+  type SugerenciaAdicional,
+} from "@/lib/prompts";
 import { crearRespuestaSse } from "@/lib/sse-stream";
-import type { Explicacion, Problema, Veredicto, ProblemaNuevo, Relacion, PasajePersuasivo, Alcance } from "@/lib/types";
+import { ETIQUETAS_VEREDICTO } from "@/lib/etiquetas";
+import { asArray } from "@/lib/safe-array";
+import type {
+  Explicacion,
+  Problema,
+  Veredicto,
+  ProblemaNuevo,
+  Relacion,
+  PasajePersuasivo,
+  Alcance,
+  VarianteDescartada,
+} from "@/lib/types";
+
+const NUMEROS = ["cero", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez"];
+const numero = (n: number) => NUMEROS[n] ?? String(n);
+
+// Cómo se dice cada resultado en la frase del balance, en singular y plural.
+const FRASE_RESULTADO: Record<Veredicto["veredicto"], [string, string]> = {
+  DificilDeVariar: ["resultó firme", "resultaron firmes"],
+  Mixta: ["resultó parcialmente firme", "resultaron parcialmente firmes"],
+  FacilDeVariar: ["resultó frágil", "resultaron frágiles"],
+  SinSustitutoGenuino: ["quedó sin poner a prueba todavía", "quedaron sin poner a prueba todavía"],
+};
+
+// La cuenta de resultados se hace en código, no la escribe el modelo: así la frase que ve el lector y la lista
+// que recibe el cierre salen de los mismos veredictos que usó cada sección.
+function balanceDePruebas(explicaciones: Explicacion[], veredictos: Veredicto[]): BalanceDePruebas | null {
+  const conResultado = explicaciones
+    .map((e) => ({ e, v: veredictos.find((x) => x.explicacionId === e.id) }))
+    .filter((x): x is { e: Explicacion; v: Veredicto } => Boolean(x.v));
+  if (conResultado.length === 0) return null;
+
+  const orden: Veredicto["veredicto"][] = ["DificilDeVariar", "Mixta", "FacilDeVariar", "SinSustitutoGenuino"];
+  const partes = orden
+    .map((clave) => {
+      const n = conResultado.filter((x) => x.v.veredicto === clave).length;
+      return n > 0 ? `${numero(n)} ${FRASE_RESULTADO[clave][n === 1 ? 0 : 1]}` : null;
+    })
+    .filter((p): p is string => Boolean(p));
+  const unir = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`);
+  const total = conResultado.length;
+  const inicio = total === 1 ? "La única explicación del texto" : `De las ${numero(total)} explicaciones del texto,`;
+  const frase =
+    total === 1
+      ? `${inicio} ${FRASE_RESULTADO[conResultado[0].v.veredicto][0]}.`
+      : `${inicio} ${unir(partes)}.`;
+
+  return {
+    frase,
+    explicaciones: conResultado.map((x) => ({ explicacion: x.e.resumen, resultado: ETIQUETAS_VEREDICTO[x.v.veredicto] })),
+  };
+}
+
+// Palabras de uso frecuente en inglés que no existen en español. Una de ellas suelta en la prosa del reporte es
+// un desliz del modelo (caso real, dic 2026: "sino que also delimitan" en el resumen inicial). Se ignora lo que
+// va entre comillas o en cursiva, porque una cita literal puede estar en el idioma original.
+const INGLES_SUELTO =
+  /\b(also|the|however|which|although|whereas|therefore|moreover|furthermore|because|without|between|through|would|should|could|these|those|while|where|whose)\b/i;
+
+function tieneInglesSuelto(texto: string | undefined): boolean {
+  if (!texto) return false;
+  const sinCitas = texto
+    .replace(/"[^"]*"/g, " ")
+    .replace(/“[^”]*”/g, " ")
+    .replace(/«[^»]*»/g, " ")
+    .replace(/\*[^*]+\*/g, " ");
+  return INGLES_SUELTO.test(sinCitas);
+}
+
+// El cierre a veces arranca repitiendo la frase de la cuenta, que ya se muestra justo encima. Si lo hace, se le
+// quita esa repetición en código y el cierre empieza por lo que sigue.
+function quitarCuentaRepetida(cierre: string, frase: string): string {
+  const base = frase.replace(/\.\s*$/, "").trim();
+  const texto = cierre.trim();
+  if (!base || !texto.toLowerCase().startsWith(base.toLowerCase())) return cierre;
+  const resto = texto.slice(base.length).replace(/^[\s:;,.—–-]+/, "");
+  if (!resto) return cierre;
+  return resto.charAt(0).toUpperCase() + resto.slice(1);
+}
+
+function limpiarSugerencias(bruto: unknown, maximo: number): SugerenciaAdicional[] {
+  return asArray(bruto as SugerenciaAdicional[] | undefined)
+    .filter((x) => typeof x?.sugerencia === "string" && x.sugerencia.trim())
+    .map((x) => ({ sobre: typeof x.sobre === "string" ? x.sobre.trim() : "", sugerencia: x.sugerencia.trim() }))
+    .slice(0, maximo);
+}
 
 // 300s (subido de 210, 2026-09-30 — auditoría de peor caso, comentario anterior desactualizado: decía
 // "ronda los 200s" y no contaba el reintento de la fase 2 ni el de la fase 3b). Peor caso teórico real:
@@ -28,6 +119,8 @@ export async function POST(request: Request) {
     pasajesPersuasivos,
     alcances,
     pasajesDescartados,
+    variantesDescartadas,
+    seccionMapa,
   } = (await request.json()) as {
     texto: string;
     explicaciones: Explicacion[];
@@ -41,6 +134,11 @@ export async function POST(request: Request) {
     // ver step1b/route.ts. Sin esto, si terminaron siendo 0 pasajes reales, step7PersuasionPrompt afirmaría
     // "no se encontraron pasajes" aunque en realidad algo quedó sin revisar.
     pasajesDescartados?: number;
+    // Para justificar "Sin poner a prueba todavía": qué alternativas se consideraron y por qué no contaban.
+    variantesDescartadas?: VarianteDescartada[];
+    // El texto de la sección del mapa (con sus sugerencias), tal como va al final del reporte. El cierre lo usa
+    // para agregar a "Cómo mejorar el texto" lo que falte. null si el mapa falló en esta corrida.
+    seccionMapa?: string | null;
   };
 
   if (!texto) {
@@ -79,7 +177,8 @@ export async function POST(request: Request) {
       veredictos,
       problemasNuevosPorExplicacion,
       relaciones ?? [],
-      alcances ?? []
+      alcances ?? [],
+      asArray(variantesDescartadas)
     );
     const persuasionPrompt = step7PersuasionPrompt(pasajesConPresion, pasajesDescartados ?? 0);
 
@@ -100,8 +199,11 @@ export async function POST(request: Request) {
       campo: K,
       llamar: () => Promise<Record<K, string>>
     ): Promise<Record<K, string> | null> {
-      if (resultado[campo]?.trim()) return null;
-      console.error(`[step7] "${campo}" vino vacía, reintentando esa llamada una vez...`);
+      const valor = resultado[campo];
+      if (valor?.trim() && !tieneInglesSuelto(valor)) return null;
+      console.error(
+        `[step7] "${campo}" vino ${valor?.trim() ? "con una palabra en inglés suelta" : "vacía"}, reintentando esa llamada una vez...`
+      );
       return llamar();
     }
 
@@ -118,30 +220,36 @@ export async function POST(request: Request) {
 
     // resumenInicial vive acá, no en principalPrompt: depende solo del texto crudo, nunca de los datos
     // estructurados (explicaciones/veredictos/etc.), así que es un trabajo independiente de seccionPrincipal.
+    const balance = balanceDePruebas(explicaciones, veredictos ?? []);
+    const mapaTexto = typeof seccionMapa === "string" && seccionMapa.trim() ? seccionMapa : null;
     const ensamblajePrompt = step7EnsamblajePrompt(
       texto,
       principalResult.seccionPrincipal,
-      persuasionResult.seccionPersuasion
+      persuasionResult.seccionPersuasion,
+      balance,
+      mapaTexto
     );
-    let ensamblajeResult = await callTool<{
+    type ResultadoEnsamblaje = {
       resumenInicial: string;
       introduccion: string;
       transicion: string;
       cierre: string;
-    }>({ ...ensamblajePrompt, effort: "medium" });
+      sugerenciasAdicionales?: SugerenciaAdicional[];
+    };
+    let ensamblajeResult = await callTool<ResultadoEnsamblaje>({ ...ensamblajePrompt, effort: "medium" });
 
     // resumenInicial/introduccion/cierre salen de la misma llamada — no se puede reintentar un campo
     // suelto de ella, así que si alguno de los tres vino vacío se reintenta la llamada entera una vez
     // (transicion queda afuera de este chequeo: es opcional por diseño, el propio prompt permite dejarla
     // en blanco si las secciones ya fluyen bien solas).
-    if (![ensamblajeResult.resumenInicial, ensamblajeResult.introduccion, ensamblajeResult.cierre].every((v) => v?.trim())) {
-      console.error("[step7] resumenInicial/introduccion/cierre vino vacío, reintentando el ensamblaje una vez...");
-      ensamblajeResult = await callTool<{
-        resumenInicial: string;
-        introduccion: string;
-        transicion: string;
-        cierre: string;
-      }>({ ...ensamblajePrompt, effort: "medium" });
+    // También se reintenta si alguna de las piezas trae una palabra en inglés suelta (ver tieneInglesSuelto).
+    const piezasEnsamblaje = (r: ResultadoEnsamblaje) => [r.resumenInicial, r.introduccion, r.transicion, r.cierre];
+    if (
+      ![ensamblajeResult.resumenInicial, ensamblajeResult.introduccion, ensamblajeResult.cierre].every((v) => v?.trim()) ||
+      piezasEnsamblaje(ensamblajeResult).some(tieneInglesSuelto)
+    ) {
+      console.error("[step7] resumenInicial/introduccion/cierre vino vacío o con inglés suelto, reintentando el ensamblaje una vez...");
+      ensamblajeResult = await callTool<ResultadoEnsamblaje>({ ...ensamblajePrompt, effort: "medium" });
     }
 
     // Si después del reintento la parte SIGUE vacía, no se descarta en silencio: se deja un aviso visible
@@ -158,11 +266,14 @@ export async function POST(request: Request) {
       conAviso(principalResult.seccionPrincipal, "seccionPrincipal"),
       ensamblajeResult.transicion?.trim() || null,
       conAviso(persuasionResult.seccionPersuasion, "seccionPersuasion"),
-      conAviso(ensamblajeResult.cierre, "cierre"),
+      balance ? `**Resultado de las pruebas:** ${balance.frase}` : null,
+      conAviso(balance ? quitarCuentaRepetida(ensamblajeResult.cierre ?? "", balance.frase) : ensamblajeResult.cierre, "cierre"),
     ]
       .filter((parte): parte is string => Boolean(parte?.trim()))
       .join("\n\n");
 
-    enviar({ reporte });
+    const sugerenciasAdicionales = limpiarSugerencias(ensamblajeResult.sugerenciasAdicionales, mapaTexto ? 4 : 5);
+
+    enviar({ reporte, sugerenciasAdicionales });
   });
 }

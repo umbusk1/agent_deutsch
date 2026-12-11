@@ -54,8 +54,9 @@ SIGUE ESTOS PASOS EN ORDEN
      cuenta como detalle suelto aunque ninguna otra la necesite); si no, deja afirmacionId vacío.
 
 5. SUGERENCIAS. Para cada problema que señalaste, una sugerencia concreta para mejorar el texto, en una o dos
-   frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere (por
-   ejemplo "A4" o "salto antes de A6").
+   frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere, con
+   una de estas formas exactas: "A4" (una afirmación), "salto antes de A6", "flecha A2-A3" (una flecha floja),
+   "detalle suelto A3", "riesgo" o "alcance". El programa las convierte en frases para el lector.
 
 CÓMO ESCRIBIR
 

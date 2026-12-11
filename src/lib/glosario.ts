@@ -63,6 +63,7 @@ export const GLOSARIO = {
       "Narración: cuenta hechos, uno detrás de otro.",
       "Descripción: dice cómo es algo.",
       "Juicio de valor: dice qué está bien o mal.",
+      "Definición o distinción: dice qué es algo o en qué se diferencia de otra cosa, sin explicar por qué ocurre nada.",
     ],
     ejemplo: "«Estos precios son una vergüenza» es un juicio de valor, no una explicación.",
   },
