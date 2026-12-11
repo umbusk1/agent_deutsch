@@ -5,8 +5,8 @@ type Schema = Anthropic.Tool["input_schema"];
 
 // Mapa de dependencias (2026-11). Lectura aparte del texto entero, como step1BPrompt: no recibe problemas,
 // explicaciones ni veredictos de otros pasos, para que el mapa no se acomode a lo que ya decidieron. Su papel
-// es de tutor: mostrarle al autor qué partes de su texto están amarradas entre sí y cuáles se podrían cambiar
-// sin consecuencias, sin decirle si el texto es verdadero.
+// es de auditoría: mostrar qué partes del texto están amarradas entre sí y cuáles se podrían cambiar sin
+// consecuencias, sin decir si el texto es verdadero y sin hablarle al autor (todo en tercera persona).
 //
 // Lo que el código hace después (ver mapa.ts), para no depender de que el modelo lo reporte bien:
 //   - verifica cada cita contra el texto;
@@ -15,8 +15,8 @@ type Schema = Anthropic.Tool["input_schema"];
 //   - descarta flechas flojas que no correspondan a una flecha del mapa.
 export function mapaDependenciasPrompt(texto: string) {
   const system = `
-Vas a dibujar el mapa de dependencias de un texto, para que su autor vea qué partes de lo que escribió están
-amarradas entre sí y cuáles se podrían cambiar sin consecuencias. No juzgues si el texto es verdadero ni si
+Vas a dibujar el mapa de dependencias de un texto, para mostrar qué partes del texto están amarradas entre sí
+y cuáles se podrían cambiar sin consecuencias. No juzgues si el texto es verdadero ni si
 estás de acuerdo: examina cómo está construido. Parte del texto crudo, de cero.
 
 SIGUE ESTOS PASOS EN ORDEN
@@ -53,14 +53,16 @@ SIGUE ESTOS PASOS EN ORDEN
      una de tus afirmaciones es la que dice cómo se pondría a prueba el texto, pon su id en afirmacionId (no
      cuenta como detalle suelto aunque ninguna otra la necesite); si no, deja afirmacionId vacío.
 
-5. SUGERENCIAS. Para cada problema que señalaste, una sugerencia concreta al autor, en una o dos frases, que le
-   diga qué podría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere (por
+5. SUGERENCIAS. Para cada problema que señalaste, una sugerencia concreta para mejorar el texto, en una o dos
+   frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere (por
    ejemplo "A4" o "salto antes de A6").
 
 CÓMO ESCRIBIR
 
-Usa frases simples, en segunda persona dirigida al autor en las sugerencias ("podrías decir..."). No uses jerga
-de filosofía de la ciencia ni nombres de autores: el autor debe leer prosa ordinaria. Si algo es una
+Usa frases simples. Todo, sugerencias incluidas, es una auditoría neutra del texto: habla del texto en tercera
+persona ("el texto podría precisar...", "convendría decir..."), nunca le hables al autor ni lo trates de tú
+("podrías", "tu texto"). Aciertos y fallas van en el mismo tono neutro. No uses jerga de filosofía de la ciencia
+ni nombres de autores: quien lo lea debe encontrar prosa ordinaria. Si algo es una
 interpretación tuya, dilo.
 
 ${REGLA_IDIOMA}
@@ -185,7 +187,7 @@ ${REGLA_IDIOMA}
     user,
     toolName: "reportar_mapa_dependencias",
     toolDescription:
-      "Reporta el mapa de dependencias del texto: lo que quiere explicar, sus afirmaciones, qué afirmación necesita a cuál, y la revisión (detalles sueltos, saltos, flechas flojas, alcance, riesgo) con sugerencias al autor.",
+      "Reporta el mapa de dependencias del texto: lo que quiere explicar, sus afirmaciones, qué afirmación necesita a cuál, y la revisión (detalles sueltos, saltos, flechas flojas, alcance, riesgo) con sugerencias para mejorar el texto.",
     inputSchema,
   };
 }

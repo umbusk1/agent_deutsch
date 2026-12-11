@@ -298,7 +298,7 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
 
       {mapa.sugerencias.length > 0 && (
         <>
-          <h4 style={{ marginTop: "1.25rem" }}>Sugerencias al autor</h4>
+          <h4 style={{ marginTop: "1.25rem" }}>Cómo mejorar el texto</h4>
           <ul>
             {mapa.sugerencias.map((s, i) => (
               <li key={i}>

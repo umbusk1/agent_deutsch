@@ -31,6 +31,15 @@ podés, generá) ni modismos asociados a un país en particular, ni siquiera den
 diálogo hipotético que incluyas en ese texto.
 `.trim();
 
+// El reporte es una auditoría del texto, no una carta a quien lo escribió: aciertos, fallas y mejoras se dicen
+// sobre el texto, en tercera persona, de principio a fin (pedido de Moisés, diciembre 2026).
+const REGLA_AUDITORIA_NEUTRA = `
+Escribe como una auditoría neutra del texto: habla del texto y de lo que hace, en tercera persona ("el texto
+sostiene...", "al texto le convendría precisar..."). Nunca le hables al autor ni lo trates de tú ("podrías",
+"tu texto", "te sugiero"), tampoco en la frase final. Aciertos, fallas y sugerencias de mejora van en el mismo
+tono neutro.
+`.trim();
+
 const CRITERIO_EXPLICACION = `
 Estás evaluando la calidad de explicaciones dentro de un texto de opinión, usando un criterio preciso:
 
@@ -1419,8 +1428,8 @@ export function step7PrincipalPrompt(
   const system = `
 ${CRITERIO_CENTRAL}
 
-Tu tarea en este paso: redactar la SECCIÓN PRINCIPAL de un reporte crítico más grande, dirigida al autor o a un
-lector interesado en la calidad argumentativa del texto. Esta sección cubre las explicaciones del texto. Otro
+Tu tarea en este paso: redactar la SECCIÓN PRINCIPAL de un reporte crítico más grande, para un lector interesado
+en la calidad argumentativa del texto. ${REGLA_AUDITORIA_NEUTRA} Esta sección cubre las explicaciones del texto. Otro
 paso, por separado, redacta la sección sobre persuasión (pasajes que apelan a lealtad, urgencia, autoridad, tabú
 o vergüenza en vez de invitar al escrutinio) — no la menciones ni la anticipes, es independiente de esta.
 
@@ -1525,7 +1534,8 @@ relación entre explicaciones, sin resumir ni cerrar.
 
 export function step7PersuasionPrompt(pasajesConPresion: PasajePersuasivo[], pasajesDescartados: number) {
   const system = `
-Vas a redactar la SECCIÓN DE PERSUASIÓN de un reporte crítico más grande sobre un texto de opinión. Otro paso,
+Vas a redactar la SECCIÓN DE PERSUASIÓN de un reporte crítico más grande sobre un texto de opinión.
+${REGLA_AUDITORIA_NEUTRA} Otro paso,
 por separado, redacta la sección sobre la calidad de las explicaciones del texto — no la menciones ni la
 anticipes, es independiente de esta.
 
@@ -1625,7 +1635,10 @@ acá son tres piezas cortas y nuevas:
   ya fluyen bien una detrás de otra, deja este campo como cadena vacía).
 - cierre: una sola valoración general breve que sintetice tanto la calidad explicativa como los hallazgos de
   persuasión (cuando los haya) — esta es la única conclusión de todo el reporte, no repitas conclusiones que ya
-  estén dentro de las dos secciones.
+  estén dentro de las dos secciones. Si señala cómo mejorar el texto, dilo sobre el texto ("al texto le
+  convendría..."), no como consejo al autor.
+
+${REGLA_AUDITORIA_NEUTRA}
 
 Todo en español, prosa llana, sin jerga. NUNCA menciones a David Deutsch, Karl Popper, "difícil de variar",
 "falsable", "conjetura", "meme", "racional" ni "anti-racional". En la parte B no inventes hallazgos que no estén

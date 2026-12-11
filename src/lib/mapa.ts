@@ -275,7 +275,7 @@ export function mapaAMarkdown(mapa: MapaDependencias): string {
   }
 
   if (mapa.sugerencias.length > 0) {
-    l.push("**Sugerencias al autor**", "");
+    l.push("**Cómo mejorar el texto**", "");
     for (const s of mapa.sugerencias) l.push(`- ${s.sobre ? `${s.sobre}: ` : ""}${s.sugerencia}`);
     l.push("");
   }
