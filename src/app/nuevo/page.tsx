@@ -7,7 +7,7 @@ import { Loader } from "@/components/Loader";
 import { Ayuda } from "@/components/Ayuda";
 import { inicioDeFrase, limpiarCodigos, etiquetaAfirmacion } from "@/lib/codigos";
 import { MapaDependencias as VistaMapa, DibujoMapa } from "@/components/MapaDependencias";
-import { mapaAMarkdown } from "@/lib/mapa";
+import { mapaAMarkdown, sugerenciasAMarkdown } from "@/lib/mapa";
 import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
 import {
   ETIQUETA_CAMPO_VEREDICTO,
@@ -501,7 +501,10 @@ export default function Home() {
     setLoading(true);
     setError(null);
     try {
-      const data = await callApiStream<{ reporte: string }>("/api/step7", {
+      const data = await callApiStream<{
+        reporte: string;
+        sugerenciasAdicionales?: { sobre: string; sugerencia: string }[];
+      }>("/api/step7", {
         texto,
         explicaciones,
         problemas,
@@ -511,13 +514,20 @@ export default function Home() {
         pasajesPersuasivos: pasajesActivos,
         alcances,
         pasajesDescartados,
+        variantesDescartadas,
+        // El cierre lee la sección del mapa para que "Cómo mejorar el texto" cubra también los hallazgos de las
+        // otras secciones (ver step7EnsamblajePrompt).
+        seccionMapa: mapa ? mapaAMarkdown(mapa) : null,
       });
       // Título en negrita + demás metadata (si hay) antes del resumen neutral que ya trae el reporte —
       // se hornea acá, una sola vez, para que se vea igual en la vista en vivo, en Biblioteca y al
       // descargar, sin repetir esta lógica en cada lugar donde se muestra el reporte.
       const metaLinea = [metaAutor, metaMedio, metaFecha].filter((v) => v.trim()).join(" · ");
       // La sección del mapa se agrega en código, sin otra llamada a Claude, para que diga lo mismo que el dibujo.
-      const seccionMapa = mapa ? `\n\n${mapaAMarkdown(mapa)}` : "";
+      // Su lista "Cómo mejorar el texto" suma las sugerencias que el cierre agregó para hallazgos sin cubrir.
+      const adicionales = data.sugerenciasAdicionales ?? [];
+      const seccionFinal = mapa ? mapaAMarkdown(mapa, adicionales) : sugerenciasAMarkdown(adicionales);
+      const seccionMapa = seccionFinal ? `\n\n${seccionFinal}` : "";
       const reporteConEncabezado = `**${metaTitulo.trim()}**${metaLinea ? `\n${metaLinea}` : ""}\n\n${data.reporte}${seccionMapa}`;
       setPasajesPersuasivos(pasajesActivos);
       setProblemasNuevos(problemasNuevosActivos);

@@ -239,7 +239,9 @@ export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flec
 // a Claude, para que diga exactamente lo mismo que el dibujo.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export function mapaAMarkdown(mapa: MapaDependencias): string {
+// adicionales: sugerencias que el cierre del reporte agrega para hallazgos de las otras secciones que el mapa no
+// cubre (ver step7EnsamblajePrompt). Se suman a la misma lista "Cómo mejorar el texto".
+export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: string; sugerencia: string }[] = []): string {
   // En el reporte las afirmaciones se nombran "Afirmación 4", no "A4" (ver lib/codigos.ts).
   const nombres = Object.fromEntries(mapa.afirmaciones.map((a) => [a.id, etiquetaAfirmacion(a.id).toLowerCase()]));
   const limpiar = (t: string) => limpiarCodigos(t, nombres);
@@ -288,10 +290,19 @@ export function mapaAMarkdown(mapa: MapaDependencias): string {
     l.push("");
   }
 
-  if (mapa.sugerencias.length > 0) {
+  const sugerencias = [...mapa.sugerencias, ...adicionales];
+  if (sugerencias.length > 0) {
     l.push("**Cómo mejorar el texto**", "");
-    for (const s of mapa.sugerencias) l.push(`- ${s.sobre ? `${limpiar(s.sobre)}: ` : ""}${limpiar(s.sugerencia)}`);
+    for (const s of sugerencias) l.push(`- ${s.sobre ? `${limpiar(s.sobre)}: ` : ""}${limpiar(s.sugerencia)}`);
     l.push("");
   }
   return l.join("\n").trimEnd();
+}
+
+// Cuando el mapa falló en una corrida, las sugerencias del cierre van solas en su propia sección.
+export function sugerenciasAMarkdown(sugerencias: { sobre: string; sugerencia: string }[]): string {
+  if (sugerencias.length === 0) return "";
+  const l = ["## Cómo mejorar el texto", ""];
+  for (const s of sugerencias) l.push(`- ${s.sobre ? `${s.sobre}: ` : ""}${s.sugerencia}`);
+  return l.join("\n");
 }

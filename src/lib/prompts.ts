@@ -8,6 +8,7 @@ import type {
   PasajePersuasivo,
   Alcance,
   IdentificacionVariante,
+  VarianteDescartada,
 } from "./types";
 import { ETIQUETAS_VEREDICTO } from "./etiquetas";
 
@@ -244,6 +245,10 @@ un hallazgo legítimo de este paso, no un error: repórtalo simplemente sin cand
 Distingue las explicaciones de:
 - narración/descripción: relatar qué pasó o cómo son las cosas, sin proponer una causa o mecanismo.
 - juicio normativo puro: afirmar qué debería pasar o qué es deseable/indeseable, sin explicar por qué ocurre algo.
+- definición o distinción conceptual: decir qué es algo o en qué se diferencia de otra cosa (por ejemplo, "la
+  culpa no es coerción"), sin proponer un mecanismo que explique por qué ocurre algo. Una distinción así no se
+  puede poner a prueba cambiándole detalles como a una explicación, así que no la trates como tal. Si el texto
+  usa la distinción para explicar un porqué, la explicación es ese porqué, no la distinción.
 
 Para cada explicación candidata, indica a cuál de los problemas entregados responde (problemaId, usando el id
 exacto que se te dio), cita el fragmento exacto del texto, y resume la explicación en una frase. Además, distingue
@@ -293,7 +298,7 @@ cuál es la afirmación estructural y cuál el juicio de valor que se le pegó s
 puramente estructural, o si la parte evaluativa sí está argumentada con sus propias razones (no solo asumida),
 marca premisaValorOculta.presente=false con justificacion en null.
 
-Para cada afirmación descartada por ser narración, descripción o juicio normativo puro, cita el fragmento y explica
+Para cada afirmación descartada por ser narración, descripción, juicio normativo puro o distinción conceptual, cita el fragmento y explica
 brevemente por qué no cuenta como explicación.
 
 Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
@@ -363,7 +368,7 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
           type: "object",
           properties: {
             cita: { type: "string" },
-            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo"] },
+            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual"] },
             motivo: { type: "string" },
           },
           required: ["cita", "tipo", "motivo"],
@@ -803,6 +808,13 @@ nunca evidencia para este veredicto.
 Si entre las variantes recibidas hay una de tipo "conocimiento_nuevo", repórtala también, aparte, en
 resisteConocimientoNuevo: su propio resultado (rompe/sobrevive, con el mismo criterio de arriba) y su
 justificación. Si no recibiste ninguna variante de ese tipo, omite el campo resisteConocimientoNuevo por completo.
+
+Cuidado con una confusión frecuente en la variante de conocimiento nuevo: que cambien las condiciones no es lo
+mismo que la explicación falle. Si en el escenario nuevo el mismo mecanismo de la explicación da cuenta de lo que
+pasaría (por ejemplo, la explicación dice que X hace difícil algo; en el escenario, X se debilita y ese algo se
+vuelve más fácil), la explicación no se rompe: se aplica bien a condiciones nuevas, y el resultado es
+"sobrevive". El resultado es "rompe" solo si, en ese escenario, la explicación ya no puede dar cuenta de lo que
+pasaría, o si descansa en que esa condición no puede cambiar. En la justificación, di cuál de los dos casos es.
 `.trim();
 
   const user = `Texto original (para contexto):\n\n${texto}\n\nExplicación:\n${JSON.stringify(
@@ -1423,7 +1435,8 @@ export function step7PrincipalPrompt(
   veredictos: Veredicto[],
   problemasNuevosPorExplicacion: Map<string, { enunciado: string; reconocidoPorAutor: string }[]>,
   relaciones: Relacion[],
-  alcances: Alcance[]
+  alcances: Alcance[],
+  variantesDescartadas: VarianteDescartada[] = []
 ) {
   const system = `
 ${CRITERIO_CENTRAL}
@@ -1456,13 +1469,20 @@ Esta sección debe:
   explicaciones puestas a prueba (no se encontró ninguna alternativa genuina con la cual competir, así que su
   solidez sigue sin verificarse) y no le atribuyas preguntas nuevas ni alcance — en una sola frase, no en un
   tratamiento extendido. Aclara que no es lo mismo que "${ETIQUETAS_VEREDICTO.FacilDeVariar}" ni que
-  "${ETIQUETAS_VEREDICTO.DificilDeVariar}": es, literalmente, una pregunta abierta sobre el texto.
+  "${ETIQUETAS_VEREDICTO.DificilDeVariar}": es, literalmente, una pregunta abierta sobre el texto. Si en los datos
+  vienen alternativasDescartadas, nombra en la misma frase una o dos de las alternativas que se consideraron y,
+  en palabras llanas, por qué no contaban (por ejemplo, porque explicaban otra cosa o cambiaban el mecanismo), para
+  que el lector vea qué se probó y por qué no alcanzó. Si no viene ninguna, di que no apareció ninguna alternativa
+  que compitiera por explicar lo mismo.
 - resisteConocimientoNuevo es una observación DISTINTA del resultado principal — nunca la fusiones en una sola
   frase de causa-efecto (nunca digas que la explicación "es ${ETIQUETAS_VEREDICTO.Mixta} porque no resistió el
   conocimiento nuevo": esa variante nunca cuenta para el resultado principal). Cuando el dato exista (no es
   null), SIEMPRE súmala como una cláusula corta en el mismo párrafo — nunca la omitas porque la explicación ya
   tenga otro hallazgo central compitiendo por espacio; comprímela en vez de descartarla. Nunca uses las palabras
-  "predicción" ni "profecía".
+  "predicción" ni "profecía". Si su resultado es "rompe", no lo presentes como prueba de que la explicación falla
+  ni como otra fragilidad: preséntalo como una condición que la explicación da por sentada (por ejemplo, que
+  cierto contexto se mantiene) y que el texto no argumenta. Que una explicación deje de aplicar cuando cambian sus
+  condiciones no la refuta. Si es "sobrevive", dilo como que la explicación deja espacio a ese cambio.
 - Si una explicación tiene una conexión sin argumentar (puenteLaguna=true), o un supuesto sin argumentar
   (premisaValorOculta.presente=true), o una imagen central que carga más peso persuasivo que el mecanismo lógico
   (imagenCentral.presente=true, típicamente junto a un resultado "${ETIQUETAS_VEREDICTO.FacilDeVariar}"), súmalo
@@ -1502,6 +1522,16 @@ relación entre explicaciones, sin resumir ni cerrar.
         imagenCentral: e.imagenCentral ?? { presente: false, imagen: null, connotacionAñadida: null },
         premisaValorOculta: e.premisaValorOculta ?? { presente: false, justificacion: null },
         veredicto: veredictos.find((v) => v.explicacionId === e.id),
+        // Solo para "Sin poner a prueba todavía": qué alternativas se consideraron y por qué no contaban, para que
+        // el reporte justifique el resultado en vez de solo afirmarlo (comparación de reportes, dic 2026).
+        ...(veredictos.find((v) => v.explicacionId === e.id)?.veredicto === "SinSustitutoGenuino"
+          ? {
+              alternativasDescartadas: variantesDescartadas
+                .filter((d) => d.explicacionId === e.id)
+                .slice(0, 3)
+                .map((d) => ({ alternativa: d.descripcion, motivo: d.motivo })),
+            }
+          : {}),
         problemasNuevos: problemasNuevosPorExplicacion.get(e.id) ?? [],
         alcance: alcances.find((a) => a.explicacionId === e.id),
       })),
@@ -1607,10 +1637,51 @@ paso por separado, que necesita ser la única conclusión del reporte final.
   };
 }
 
-export function step7EnsamblajePrompt(texto: string, seccionPrincipal: string, seccionPersuasion: string) {
+// Resultados de las pruebas tal como los calculó el código (no el modelo). El cierre los recibe para no
+// contarlos a su manera: en una corrida real (dic 2026) una explicación salió "Sin poner a prueba todavía" en su
+// sección y la conclusión la contó entre las frágiles, porque el cierre solo veía la prosa de las secciones.
+export type BalanceDePruebas = {
+  frase: string;
+  explicaciones: { explicacion: string; resultado: string }[];
+};
+
+export type SugerenciaAdicional = { sobre: string; sugerencia: string };
+
+export function step7EnsamblajePrompt(
+  texto: string,
+  seccionPrincipal: string,
+  seccionPersuasion: string,
+  balance: BalanceDePruebas | null = null,
+  seccionMapa: string | null = null
+) {
+  const reglaBalance = balance
+    ? `
+RESULTADOS DE LAS PRUEBAS (calculados en código; son la referencia, no los recalcules):
+${balance.explicaciones.map((x) => `- ${x.explicacion}: ${x.resultado}`).join("\n")}
+
+Justo antes de tu cierre, el reporte va a mostrar esta frase, armada en código: "${balance.frase}". Tu cierre no
+puede contradecirla. Si nombras o cuentas explicaciones según su resultado, usa exactamente los resultados de
+esta lista. Una explicación "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}" nunca se cuenta entre las frágiles ni
+entre las firmes: es una pregunta abierta. No repitas la cuenta, que ya la da esa frase.
+`
+    : "";
+
+  const parteMejoras = seccionMapa
+    ? `El reporte termina con la sección "Cómo mejorar el texto". Hoy trae solo las sugerencias del mapa de
+dependencias (lo recibes completo más abajo), que se hizo leyendo el texto por separado, sin ver las secciones de
+explicaciones ni de persuasión. Por eso pueden quedar hallazgos sin sugerencia. Tu tarea: revisar los hallazgos
+de las dos secciones y de tu cierre que piden un cambio en el texto (un supuesto que no se argumenta, una conexión
+que falta, una explicación frágil, una pregunta que el texto deja abierta, un pasaje que le pide al lector no
+cuestionar) y, para cada uno que ninguna sugerencia del mapa ya cubra, escribir una sugerencia nueva. Si todos ya
+están cubiertos, deja la lista vacía. Máximo 4.`
+    : `En esta corrida no hay mapa de dependencias, así que la sección final "Cómo mejorar el texto" va a traer
+solo tus sugerencias. Revisa los hallazgos de las dos secciones y de tu cierre que piden un cambio en el texto (un
+supuesto que no se argumenta, una conexión que falta, una explicación frágil, una pregunta que el texto deja
+abierta, un pasaje que le pide al lector no cuestionar) y escribe una sugerencia para cada uno. Máximo 5.`;
+
   const system = `
-Tu tarea en este paso tiene DOS partes, con propósitos completamente distintos — no dejes que una le quite
-espacio a la otra, son trabajos independientes:
+Tu tarea en este paso tiene TRES partes, con propósitos distintos — no dejes que una le quite espacio a las
+otras:
 
 PARTE A — resumenInicial: un resumen NEUTRAL del texto original (lo recibes completo más abajo), de 300 a 400
 palabras (orientativo, no un límite técnico exacto), describiendo la tesis y la estructura del artículo en los
@@ -1636,16 +1707,28 @@ acá son tres piezas cortas y nuevas:
 - cierre: una sola valoración general breve que sintetice tanto la calidad explicativa como los hallazgos de
   persuasión (cuando los haya) — esta es la única conclusión de todo el reporte, no repitas conclusiones que ya
   estén dentro de las dos secciones. Si señala cómo mejorar el texto, dilo sobre el texto ("al texto le
-  convendría..."), no como consejo al autor.
+  convendría..."), no como consejo al autor. El cierre resume lo que las secciones ya dicen: cada resultado y
+  cada hallazgo que mencione tiene que coincidir con lo que dice su sección, sin cambiarle el resultado ni el
+  peso.
+${reglaBalance}
+PARTE C — sugerenciasAdicionales. ${parteMejoras}
+
+Regla para la parte C: todo hallazgo que tu cierre señale como algo que el texto debería arreglar tiene que
+quedar cubierto, ya sea por una sugerencia del mapa o por una de esta lista. Cada sugerencia, en una o dos frases,
+dice qué le convendría al texto agregar, quitar o precisar, sin reescribirlo. "sobre" nombra el hallazgo en
+pocas palabras llanas (por ejemplo "la presión social" o "el supuesto cultural"), nunca con códigos como A4 o E2.
+No inventes hallazgos que no estén en las secciones.
 
 ${REGLA_AUDITORIA_NEUTRA}
 
 Todo en español, prosa llana, sin jerga. NUNCA menciones a David Deutsch, Karl Popper, "difícil de variar",
-"falsable", "conjetura", "meme", "racional" ni "anti-racional". En la parte B no inventes hallazgos que no estén
-ya en las dos secciones — ese trabajo es puramente de enlace editorial, no de análisis nuevo.
+"falsable", "conjetura", "meme", "racional" ni "anti-racional". En las partes B y C no inventes hallazgos que no
+estén ya en las dos secciones — ese trabajo es de enlace y revisión, no de análisis nuevo.
 `.trim();
 
-  const user = `Texto original (para el resumen neutral de la parte A):\n\n${texto}\n\nSección principal (explicaciones), para contexto de la parte B — no la reescribas:\n\n${seccionPrincipal}\n\nSección de persuasión, para contexto de la parte B — no la reescribas:\n\n${seccionPersuasion}`;
+  const user = `Texto original (para el resumen neutral de la parte A):\n\n${texto}\n\nSección principal (explicaciones), para contexto de las partes B y C — no la reescribas:\n\n${seccionPrincipal}\n\nSección de persuasión, para contexto de las partes B y C — no la reescribas:\n\n${seccionPersuasion}${
+    seccionMapa ? `\n\nSección del mapa de dependencias, con sus sugerencias, para la parte C — no la reescribas:\n\n${seccionMapa}` : ""
+  }`;
 
   const inputSchema: Schema = {
     type: "object",
@@ -1658,15 +1741,27 @@ ya en las dos secciones — ese trabajo es puramente de enlace editorial, no de 
       introduccion: { type: "string", description: "1-3 frases de apertura del reporte completo" },
       transicion: { type: "string", description: "1-2 frases de enlace entre secciones, o cadena vacía si no hace falta" },
       cierre: { type: "string", description: "Única valoración general de cierre del reporte completo" },
+      sugerenciasAdicionales: {
+        type: "array",
+        description: "Sugerencias para los hallazgos que piden un cambio y que no cubre ninguna sugerencia del mapa; vacía si todo está cubierto",
+        items: {
+          type: "object",
+          properties: {
+            sobre: { type: "string", description: "El hallazgo, en pocas palabras llanas, sin códigos" },
+            sugerencia: { type: "string", description: "Qué le convendría al texto agregar, quitar o precisar, en tercera persona" },
+          },
+          required: ["sobre", "sugerencia"],
+        },
+      },
     },
-    required: ["resumenInicial", "introduccion", "transicion", "cierre"],
+    required: ["resumenInicial", "introduccion", "transicion", "cierre", "sugerenciasAdicionales"],
   };
 
   return {
     system,
     user,
     toolName: "reportar_piezas_de_enlace",
-    toolDescription: "Reporta el resumen neutral inicial y la introducción, transición y cierre que enlazan las dos secciones ya redactadas.",
+    toolDescription: "Reporta el resumen neutral inicial; la introducción, transición y cierre que enlazan las dos secciones ya redactadas; y las sugerencias que faltan en \"Cómo mejorar el texto\".",
     inputSchema,
   };
 }
