@@ -4,14 +4,22 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppChrome } from "@/lib/appChrome";
 
+const AVISO_SALIR =
+  "Hay un análisis en curso. Si sales de esta página, se pierde lo que va hecho hasta ahora. ¿Quieres salir igual?";
+
 export function Header() {
-  const { pipeline } = useAppChrome();
+  const { pipeline, trabajoEnCurso } = useAppChrome();
   const pathname = usePathname();
+
+  // Con un análisis a medias, salir por un enlace del encabezado lo pierde: se pregunta antes.
+  function confirmarSalida(e: React.MouseEvent) {
+    if (trabajoEnCurso && !window.confirm(AVISO_SALIR)) e.preventDefault();
+  }
 
   return (
     <header className="app-header">
       <div className="app-header-top">
-        <span className="app-header-title">
+        <Link href="/" className="app-header-title" onClick={confirmarSalida}>
           {/* eslint-disable-next-line @next/next/no-img-element -- dos íconos fijos, uno por esquema de color */}
           <img
             src="/Logo_Fondo_Claro_icono.png"
@@ -25,15 +33,15 @@ export function Header() {
             className="app-header-logo app-header-logo-oscuro"
           />
           <strong>Agente Deutsch</strong>
-        </span>
+        </Link>
         <nav className="app-header-nav">
-          <Link href="/nuevo" aria-current={pathname === "/nuevo" ? "page" : undefined}>
+          <Link href="/nuevo" aria-current={pathname === "/nuevo" ? "page" : undefined} onClick={confirmarSalida}>
             + Nuevo análisis
           </Link>
-          <Link href="/" aria-current={pathname === "/" ? "page" : undefined}>
+          <Link href="/biblioteca" aria-current={pathname === "/biblioteca" ? "page" : undefined} onClick={confirmarSalida}>
             Biblioteca
           </Link>
-          <Link href="/acerca" aria-current={pathname === "/acerca" ? "page" : undefined}>
+          <Link href="/acerca" aria-current={pathname === "/acerca" ? "page" : undefined} onClick={confirmarSalida}>
             Acerca de
           </Link>
         </nav>

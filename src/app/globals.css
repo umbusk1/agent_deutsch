@@ -685,3 +685,185 @@ button:disabled {
 .glosario .ayuda-ejemplo {
   margin-top: 0.3rem;
 }
+
+/* ---- Sprint 3: portada, interruptor de modo y avance del modo guiado ---- */
+
+.app-header-title {
+  text-decoration: none;
+}
+
+.portada h1 {
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+.portada-frase {
+  font-size: 1.02rem;
+}
+
+.portada-acciones {
+  justify-content: flex-start;
+  margin-top: 1.25rem;
+}
+
+.portada-boton {
+  font-size: 1rem;
+  padding: 0.75rem 1.6rem;
+}
+
+.portada-nota {
+  margin-top: 0.75rem;
+  margin-bottom: 0 !important;
+}
+
+.portada-subtitulo {
+  margin-top: 0 !important;
+}
+
+.portada-ejemplo {
+  padding-left: 1.25rem;
+  margin: 1rem 0;
+  line-height: 1.6;
+}
+
+.portada-ejemplo li {
+  margin-bottom: 0.6rem;
+}
+
+/* Interruptor guiado / experto: dos botones pegados, el activo con el color de acento. */
+.modo-interruptor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.modo-botones {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.modo-botones button {
+  border: none;
+  border-radius: 0;
+  padding: 0.4rem 1rem;
+  font-size: 0.85rem;
+  background: var(--background);
+  color: var(--muted);
+}
+
+.modo-botones button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 600;
+}
+
+.modo-descripcion {
+  color: var(--muted);
+  font-size: 0.85rem;
+  flex: 1 1 220px;
+}
+
+/* Avance del modo guiado. */
+.avance-barra {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  margin: 0.5rem 0 1.25rem;
+}
+
+.avance-barra-relleno {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.6s ease;
+}
+
+.avance-etapas {
+  list-style: none;
+  padding: 0 !important;
+  margin: 0;
+}
+
+.avance-etapa {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin-bottom: 0.85rem !important;
+  color: var(--muted);
+}
+
+.avance-marca {
+  flex: 0 0 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+}
+
+.avance-etapa-hecha .avance-marca {
+  background: var(--card);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.avance-etapa-actual {
+  color: var(--foreground);
+}
+
+.avance-etapa-actual .avance-marca {
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-color: var(--accent);
+}
+
+.avance-etapa-titulo {
+  font-weight: 600;
+  display: block;
+}
+
+.avance-etapa-detalle {
+  display: block;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin-top: 0.15rem;
+}
+
+/* Pantallas angostas (teléfono): encabezado en dos líneas, márgenes más chicos y botones que no se salen. */
+@media (max-width: 600px) {
+  .container {
+    padding: 1.25rem 0.9rem 3rem;
+  }
+  .app-header-top {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.6rem 0.9rem;
+  }
+  .app-header-nav {
+    gap: 0.8rem;
+    flex-wrap: wrap;
+  }
+  .card {
+    padding: 1rem;
+  }
+  .portada h1 {
+    font-size: 1.35rem;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  .portada-acciones a,
+  .portada-boton {
+    width: 100%;
+  }
+  .app-footer-fijo {
+    padding: 0.6rem 0.9rem;
+  }
+}

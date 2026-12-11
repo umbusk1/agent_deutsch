@@ -47,9 +47,13 @@ export default function AcercaDe() {
         <h2>Cómo funciona: son seis pasos</h2>
 
         <p>
-          Son los mismos seis pasos numerados que ves arriba de la pantalla mientras haces un análisis. Al terminar
-          cada paso puedes revisar lo que encontró el agente, corregirlo o excluir lo que no te interese antes de
-          seguir. Si una palabra no te queda clara, toca el signo <strong>?</strong> que aparece junto a ella: abre
+          Son los mismos seis pasos numerados que ves arriba de la pantalla mientras haces un análisis. Puedes
+          hacerlos de dos maneras. En el <strong>modo guiado</strong> (el que viene elegido), el agente hace todos los
+          pasos solo, te muestra el avance con una explicación de cada etapa y al final te entrega el reporte; después
+          puedes volver a mirar cualquier paso. En el <strong>modo experto</strong>, el agente se detiene al terminar
+          cada paso para que revises lo que encontró, lo corrijas o excluyas lo que no te interese antes de seguir.
+          Puedes cambiar de modo antes de empezar o en medio del análisis. Si un paso falla, puedes reintentar solo ese
+          paso sin empezar de nuevo. Si una palabra no te queda clara, toca el signo <strong>?</strong> que aparece junto a ella: abre
           una explicación corta con un ejemplo. Todas esas explicaciones están juntas en el glosario, al final de
           esta página.
         </p>
@@ -64,7 +68,8 @@ export default function AcercaDe() {
             <strong>Problema:</strong> antes de mirar ninguna explicación, el agente busca el problema real
             que el texto plantea: algo que no cuadra entre lo que se esperaría y lo que pasa, o dos ideas que
             no pueden ser ciertas a la vez. Distingue el problema central de los secundarios. Si no encuentra
-            ninguno, el análisis se detiene ahí: sin problema no hay nada que explicar.
+            ninguno, te muestra las preguntas que consideró y por qué no las tomó. Puedes seguir con una de ellas o
+            con una pregunta escrita por ti (sin gastar otro análisis), o apelar si crees que el agente se equivocó.
           </li>
           <li>
             <strong>Explicación:</strong> para cada problema, busca si el texto da una respuesta de verdad, y la
