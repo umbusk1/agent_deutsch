@@ -557,3 +557,131 @@ button:disabled {
   font-size: 0.75rem;
   font-weight: 600;
 }
+
+/* Ayuda "?" junto a un término (components/Ayuda.tsx). El globo usa posición fija para no quedar cortado
+   dentro de tarjetas ni detrás del encabezado (z-index 50) o del pie fijo (40). */
+.ayuda {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 0.3rem;
+  font-weight: normal;
+  font-size: 0.9rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.ayuda-boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--background);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* Zona táctil más grande que el círculo dibujado, para el dedo en el teléfono. */
+.ayuda-boton {
+  position: relative;
+}
+.ayuda-boton::after {
+  content: "";
+  position: absolute;
+  inset: -0.55rem;
+}
+
+.ayuda-boton:hover,
+.ayuda-boton[aria-expanded="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.ayuda-globo {
+  position: fixed;
+  z-index: 1000;
+  display: block;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  padding: 0.75rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: normal;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+}
+
+/* En pantallas angostas el globo se abre como una hoja pegada abajo, a todo el ancho. */
+.ayuda-globo-hoja {
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.ayuda-titulo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.ayuda-cerrar {
+  padding: 0 0.4rem;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.ayuda-texto,
+.ayuda-punto,
+.ayuda-ejemplo {
+  display: block;
+}
+
+.ayuda-punto {
+  margin-top: 0.3rem;
+  padding-left: 0.8rem;
+  position: relative;
+}
+.ayuda-punto::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--muted);
+}
+
+.ayuda-ejemplo {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+
+/* Glosario completo en "Acerca de". */
+.glosario dt {
+  font-weight: 600;
+  margin-top: 0.9rem;
+}
+.glosario dd {
+  margin: 0.2rem 0 0;
+}
+.glosario dd ul {
+  margin: 0.3rem 0;
+  padding-left: 1.2rem;
+}
+.glosario .ayuda-ejemplo {
+  margin-top: 0.3rem;
+}

@@ -9,7 +9,9 @@ import type {
   Alcance,
   PasajePersuasivo,
   IdentificacionExplicacion,
+  MapaDependencias,
 } from "./types";
+import type { ConsumoAnalisis } from "./consumo";
 import { findUser } from "./users";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "./mejora";
 import { tieneCambioAplicado } from "./textoV2";
@@ -74,6 +76,12 @@ export type AnalisisGuardado = {
    * a IdentificacionExplicacion en types.ts. Opcional y ausente en todo registro guardado antes de este
    * campo; no se retroalimenta a análisis viejos. */
   identificaciones?: IdentificacionExplicacion[];
+  /** Mapa de dependencias (2026-11, ver MapaDependencias en types.ts). Opcional: ausente en todo análisis
+   * guardado antes de este campo, y en corridas donde el mapa falló. */
+  mapa?: MapaDependencias;
+  /** Tokens y llamadas a Claude de cada paso corrido (2026-12, ver consumo.ts). Opcional: ausente en análisis
+   * guardados antes de este campo. Lo suma el navegador, así que es una cifra informativa, no contable. */
+  consumo?: ConsumoAnalisis;
   /** Versiones (2026-10): solo presentes en análisis creados con "Editar y volver a analizar". La raíz es el
    * análisis original (versión 1, que NO tiene estos campos); versionNumero cuenta cronológicamente dentro de
    * la lista de su texto. Ausentes en todo análisis anterior — nada se migra. */
@@ -139,6 +147,8 @@ type GuardarAnalisisInput = {
   pasajesPersuasivos?: PasajePersuasivo[];
   pasajesDescartados?: number;
   identificaciones?: IdentificacionExplicacion[];
+  mapa?: MapaDependencias;
+  consumo?: ConsumoAnalisis;
   versionRaizId?: string;
   versionNumero?: number;
   versionAnteriorId?: string;
@@ -177,6 +187,8 @@ export async function guardarAnalisis(input: GuardarAnalisisInput): Promise<Anal
     ...(input.pasajesPersuasivos !== undefined ? { pasajesPersuasivos: input.pasajesPersuasivos } : {}),
     ...(input.pasajesDescartados !== undefined ? { pasajesDescartados: input.pasajesDescartados } : {}),
     ...(input.identificaciones !== undefined ? { identificaciones: input.identificaciones } : {}),
+    ...(input.mapa !== undefined ? { mapa: input.mapa } : {}),
+    ...(input.consumo !== undefined ? { consumo: input.consumo } : {}),
     ...(input.versionRaizId !== undefined ? { versionRaizId: input.versionRaizId } : {}),
     ...(input.versionNumero !== undefined ? { versionNumero: input.versionNumero } : {}),
     ...(input.versionAnteriorId !== undefined ? { versionAnteriorId: input.versionAnteriorId } : {}),

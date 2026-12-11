@@ -3,6 +3,7 @@
 import { use, useEffect, useState } from "react";
 import type { Comparacion } from "@/lib/types";
 import type { AnalisisGuardado } from "@/lib/analisis";
+import { Ayuda } from "@/components/Ayuda";
 
 export default function VerComparacion({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -52,16 +53,22 @@ export default function VerComparacion({ params }: { params: Promise<{ id: strin
 
           <div className="card">
             <h3>{analisisA?.metaTitulo || "Análisis A"}</h3>
-            <p className="badge" style={{ marginBottom: "0.5rem" }}>
-              Puente {comparacion.firmezaPuenteA.firme ? "firme" : "débil"}
+            <p style={{ marginBottom: "0.5rem" }}>
+              <span className="badge">
+                {comparacion.firmezaPuenteA.firme ? "Argumento bien hilado" : "Argumento con huecos"}
+              </span>
+              <Ayuda clave="argumentoHilado" />
             </p>
             <p>{comparacion.firmezaPuenteA.justificacion}</p>
           </div>
 
           <div className="card">
             <h3>{analisisB?.metaTitulo || "Análisis B"}</h3>
-            <p className="badge" style={{ marginBottom: "0.5rem" }}>
-              Puente {comparacion.firmezaPuenteB.firme ? "firme" : "débil"}
+            <p style={{ marginBottom: "0.5rem" }}>
+              <span className="badge">
+                {comparacion.firmezaPuenteB.firme ? "Argumento bien hilado" : "Argumento con huecos"}
+              </span>
+              <Ayuda clave="argumentoHilado" />
             </p>
             <p>{comparacion.firmezaPuenteB.justificacion}</p>
           </div>

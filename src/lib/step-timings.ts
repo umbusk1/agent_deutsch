@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+import type { Consumo } from "./consumo";
 
 let redis: Redis | null = null;
 
@@ -28,6 +29,8 @@ export type RegistroDuracion = {
   ms: number;
   desenlace: Desenlace;
   timestamp: string;
+  /** Tokens y llamadas a Claude de esta invocación (desde 2026-12). Ausente en registros anteriores. */
+  consumo?: Consumo;
 };
 
 /**
@@ -39,9 +42,20 @@ export type RegistroDuracion = {
  * funciona?) si solo se guardaran los casos lentos. Registrando todo, cualquier corrida real deja al menos
  * una entrada — confirma por sí sola que el mecanismo funciona.
  */
-export async function registrarDuracion(ruta: string, ms: number, desenlace: Desenlace): Promise<void> {
+export async function registrarDuracion(
+  ruta: string,
+  ms: number,
+  desenlace: Desenlace,
+  consumo?: Consumo
+): Promise<void> {
   try {
-    const registro: RegistroDuracion = { ruta, ms, desenlace, timestamp: new Date().toISOString() };
+    const registro: RegistroDuracion = {
+      ruta,
+      ms,
+      desenlace,
+      timestamp: new Date().toISOString(),
+      ...(consumo && consumo.llamadas > 0 ? { consumo } : {}),
+    };
     await getRedis().lpush(LISTA_KEY, registro);
     await getRedis().ltrim(LISTA_KEY, 0, MAX_REGISTROS - 1);
   } catch (logError) {

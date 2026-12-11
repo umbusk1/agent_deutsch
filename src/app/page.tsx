@@ -252,7 +252,7 @@ export default function Biblioteca() {
 
   return (
     <div className="container" style={{ paddingTop: "0.75rem" }}>
-      <p className="loading" style={{ marginBottom: "1.5rem" }}>Biblioteca: Análisis ya realizados.</p>
+      <p className="loading" style={{ marginBottom: "1.5rem" }}>Biblioteca: los análisis que ya se hicieron.</p>
 
       <div className="actions" style={{ justifyContent: "space-between", marginBottom: "1.5rem" }}>
         {analisisAgotado ? (
@@ -354,7 +354,8 @@ export default function Biblioteca() {
                         placeholder="Medio (opcional)"
                       />
                       <input
-                        type="text"
+                        type={!editForm.metaFecha || /^\d{4}-\d{2}-\d{2}$/.test(editForm.metaFecha) ? "date" : "text"}
+                        aria-label="Fecha del artículo (opcional)"
                         value={editForm.metaFecha}
                         onChange={(e) => setEditForm((f) => ({ ...f, metaFecha: e.target.value }))}
                         placeholder="Fecha (opcional)"
@@ -391,8 +392,11 @@ export default function Biblioteca() {
                         </div>
                       )}
                     </div>
-                    <span className="badge">{item.totalProblemas}P/{item.problemasConExplicacion}E</span>
-                    {item.versionNumero && <span className="badge">v{item.versionNumero}</span>}
+                    <span className="badge">
+                      {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
+                      {item.problemasConExplicacion} con explicación
+                    </span>
+                    {item.versionNumero && <span className="badge">Versión {item.versionNumero}</span>}
                     {item.hayAlgoMejorable && puedeMejorar(item) && (
                       <Link
                         href={`/analisis/${item.id}/mejora`}
@@ -412,7 +416,7 @@ export default function Biblioteca() {
                     )}
                     {item.tieneTextoV2 && (
                       <Link href={`/analisis/${item.id}/texto-v2`}>
-                        <button>Ver TextoV2</button>
+                        <button>Ver texto con cambios</button>
                       </Link>
                     )}
                     {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}

@@ -31,6 +31,15 @@ podés, generá) ni modismos asociados a un país en particular, ni siquiera den
 diálogo hipotético que incluyas en ese texto.
 `.trim();
 
+// El reporte es una auditoría del texto, no una carta a quien lo escribió: aciertos, fallas y mejoras se dicen
+// sobre el texto, en tercera persona, de principio a fin (pedido de Moisés, diciembre 2026).
+const REGLA_AUDITORIA_NEUTRA = `
+Escribe como una auditoría neutra del texto: habla del texto y de lo que hace, en tercera persona ("el texto
+sostiene...", "al texto le convendría precisar..."). Nunca le hables al autor ni lo trates de tú ("podrías",
+"tu texto", "te sugiero"), tampoco en la frase final. Aciertos, fallas y sugerencias de mejora van en el mismo
+tono neutro.
+`.trim();
+
 const CRITERIO_EXPLICACION = `
 Estás evaluando la calidad de explicaciones dentro de un texto de opinión, usando un criterio preciso:
 
@@ -282,7 +291,7 @@ condición es indigna"), presentado como si fuera parte del mismo hecho en vez d
 necesita su propia defensa? Si sí, marca premisaValorOculta.presente=true y en justificacion nombra exactamente
 cuál es la afirmación estructural y cuál el juicio de valor que se le pegó sin argumentar. Si el mecanismo es
 puramente estructural, o si la parte evaluativa sí está argumentada con sus propias razones (no solo asumida),
-marcá premisaValorOculta.presente=false con justificacion en null.
+marca premisaValorOculta.presente=false con justificacion en null.
 
 Para cada afirmación descartada por ser narración, descripción o juicio normativo puro, cita el fragmento y explica
 brevemente por qué no cuenta como explicación.
@@ -404,8 +413,8 @@ de haber pasado cada oración por los tres pasos:
 3. Evalúa ESA ORACIÓN SOLA: ¿un lector crítico seguiría considerando esa afirmación desnuda por sus propios
    méritos? Si sí, sobrevive el despojo. Si no —si sin el envoltorio la afirmación se cae— no sobrevive.
 
-Repórtalo en analisisPorOracion, una entrada por oración, ANTES de nada más. Recién con esas oraciones ya
-juzgadas una por una tenés el pasaje clasificado: no hay un mecanismo "de conjunto" separado que decidas
+Repórtalo en analisisPorOracion, una entrada por oración, ANTES de nada más. Solo con esas oraciones ya
+juzgadas una por una tienes el pasaje clasificado: no hay un mecanismo "de conjunto" separado que decidas
 después — nombra en justificacion, en prosa, lo que ese desglose ya estableció.
 
 Nota importante: "el tono bajó de intensidad pero la sustancia sigue sin llegar" NO es sobrevivir el despojo —
@@ -456,7 +465,7 @@ apelan a ninguna). Para cada uno:
 - analisisPorOracion: OBLIGATORIO, una entrada por cada oración o cláusula independiente de la cita, en el
   orden en que aparecen — este es el trabajo real, no un resumen posterior. Por cada una: oracion (cítala
   exacta), sobreviveDespojo (true/false, resultado del test de arriba aplicado a ESA oración sola), y razon
-  (por qué, en una frase). El mecanismo final NUNCA lo decidís vos directamente — se calcula automáticamente a
+  (por qué, en una frase). El mecanismo final NUNCA lo decides tú directamente — se calcula automáticamente a
   partir de este desglose (todas sobreviven → Racional; ninguna sobrevive → AntiRacional; mezcla → Mixto), así
   que la precisión de este campo es lo único que importa.
 - tecnicas: una entrada por cada técnica de presión que sigue detectándose en las oraciones que NO
@@ -889,7 +898,7 @@ mecanismo o distinción falta — ej. "falta algo que distinga este caso del res
 CONTENIDO concreto que la llenaría. No inventes ni menciones ningún ejemplo, tecnología, concepto o referencia
 que no esté ya presente en el texto del usuario, el mecanismo general o las variantes de este intento — aunque
 te parezca una ilustración útil o un caso de la vida real que venga a cuento, si no está en el material que
-tenés delante, no lo traigas.
+tienes delante, no lo traigas.
 `.trim();
 
 export function mejoraNotaPrompt(
@@ -906,7 +915,7 @@ ${REGLA_IDIOMA}
 
 Vas a redactar una nota breve, en tono de mentor cercano (nunca frío ni burocrático), para alguien que acaba de
 reescribir un fragmento real de su propio artículo e intentó ponerlo a prueba con el mismo mecanismo de
-sustitución mínima que ya conocés. Esta nota es lo único que va a leer después de este intento — tiene que
+sustitución mínima que ya conoces. Esta nota es lo único que va a leer después de este intento — tiene que
 decirle con precisión qué pasó y por qué, sin jerga técnica y sin desplegar cada sustitución probada en detalle
 (esas ya quedan visibles aparte, en la lista de resultados de este intento).
 
@@ -1024,8 +1033,8 @@ vez de adivinar a qué se refiere.
 
 ${
   versionAnterior
-    ? `Más abajo también tenés la VERSIÓN ANTERIOR de este mismo fragmento (la inmediatamente previa a este
-intento — la cita original si es el primer intento, o el intento anterior si ya hubo alguno). Comparalas
+    ? `Más abajo también tienes la VERSIÓN ANTERIOR de este mismo fragmento (la inmediatamente previa a este
+intento — la cita original si es el primer intento, o el intento anterior si ya hubo alguno). Compáralas
 explícitamente, frase por frase: ¿qué cambió? ¿el cambio hizo que alguna cláusula perdiera un sostén concreto
 que antes tenía, aunque el resto del fragmento se vea bien? Mirar la diferencia puntual contra la versión
 anterior suele revelar una cláusula que quedó floja cuando una impresión global del fragmento actual no lo
@@ -1044,8 +1053,8 @@ haber pasado cada oración por los tres pasos:
 3. Evalúa ESA ORACIÓN SOLA: ¿un lector crítico seguiría considerándola por sus propios méritos? Si sí,
    sobrevive el despojo. Si no —si sin el envoltorio la afirmación se cae— no sobrevive.
 
-Repórtalo en analisisPorOracion, una entrada por oración, ANTES de nada más. Recién con esas oraciones ya
-juzgadas una por una tenés el fragmento clasificado: no hay un mecanismo "de conjunto" separado que decidas
+Repórtalo en analisisPorOracion, una entrada por oración, ANTES de nada más. Solo con esas oraciones ya
+juzgadas una por una tienes el fragmento clasificado: no hay un mecanismo "de conjunto" separado que decidas
 después — nombra en justificacion, en prosa, lo que ese desglose ya estableció.
 
 Nota importante: "el tono bajó de intensidad pero la sustancia sigue sin llegar" NO es sobrevivir el despojo —
@@ -1074,7 +1083,7 @@ QUÉ REGISTRAR
 - analisisPorOracion: OBLIGATORIO, una entrada por cada oración o cláusula independiente del fragmento
   editado, en el orden en que aparecen — este es el trabajo real, no un resumen posterior. Por cada una:
   oracion (cítala exacta), sobreviveDespojo (true/false, resultado del test de arriba aplicado a ESA oración
-  sola), y razon (por qué, en una frase). El mecanismo final NUNCA lo decidís vos directamente — se calcula
+  sola), y razon (por qué, en una frase). El mecanismo final NUNCA lo decides tú directamente — se calcula
   automáticamente a partir de este desglose (todas sobreviven → Racional; ninguna sobrevive → AntiRacional;
   mezcla → Mixto), así que la precisión de este campo es lo único que importa.
 - tecnicas: una entrada por cada técnica de presión que sigue detectándose en las oraciones que NO
@@ -1139,7 +1148,7 @@ ${REGLA_IDIOMA}
 
 Vas a redactar una nota breve, en tono de mentor cercano (nunca frío ni burocrático), para alguien que acaba de
 reescribir un pasaje persuasivo real de su propio artículo e intentó que sobreviviera el mismo test de despojo
-que ya conocés. Esta nota es lo único que va a leer después de este intento.
+que ya conoces. Esta nota es lo único que va a leer después de este intento.
 
 ${REGLA_NUNCA_PROPONER_REDACCION}
 
@@ -1153,7 +1162,7 @@ sistema sobre el texto, no acciones que el usuario haya tomado conscientemente m
 GUARDRAIL ESPECÍFICO DE ESTE TIPO DE HALLAZGO (además de los de arriba): premia que aparezca una razón sustantiva
 real detrás del envoltorio retirado — NUNCA que simplemente hayan desaparecido las palabras cargadas. Si el
 fragmento quitó una frase como "chantaje grosero" pero no puso ningún argumento sustantivo en su lugar, el
-fragmento SIGUE cerrando el argumento (AntiRacional) aunque suene más moderado — decilo con esa claridad. No
+fragmento SIGUE cerrando el argumento (AntiRacional) aunque suene más moderado — dilo con esa claridad. No
 confundas "más suave de tono" con "sobrevive el despojo": son preguntas distintas, y solo la segunda es la que
 importa acá. El maquillaje retórico no es una mejora, es la misma falla con otro envoltorio.
 
@@ -1169,9 +1178,9 @@ Reglas de tono según el resultado de ESTE intento:
   dilo así. Sé tan específico como el diagnóstico lo permita: nombra, citando la frase exacta, cuál parte del
   fragmento ya sostiene algo por mérito propio (celebra ESA parte puntual) y cuál frase o cláusula concreta
   todavía pide ser aceptada por su peso emocional sin argumento detrás — la nota no cumple su función si dice
-  "en parte funciona" sin señalar textualmente cuál parte es la que sigue floja. Para esto tenés
+  "en parte funciona" sin señalar textualmente cuál parte es la que sigue floja. Para esto tienes
   generadoPorElSistema.analisisPorOracion en el intento actual (y en el anterior, si lo hay): son las oraciones
-  exactas que ya se evaluaron una por una, con sobreviveDespojo y su razón — usalo como fuente de las citas
+  exactas que ya se evaluaron una por una, con sobreviveDespojo y su razón — úsalo como fuente de las citas
   textuales en vez de re-derivarlas de la síntesis en prosa de justificacion.
 
 Contraste obligatorio: ${
@@ -1419,8 +1428,8 @@ export function step7PrincipalPrompt(
   const system = `
 ${CRITERIO_CENTRAL}
 
-Tu tarea en este paso: redactar la SECCIÓN PRINCIPAL de un reporte crítico más grande, dirigida al autor o a un
-lector interesado en la calidad argumentativa del texto. Esta sección cubre las explicaciones del texto. Otro
+Tu tarea en este paso: redactar la SECCIÓN PRINCIPAL de un reporte crítico más grande, para un lector interesado
+en la calidad argumentativa del texto. ${REGLA_AUDITORIA_NEUTRA} Esta sección cubre las explicaciones del texto. Otro
 paso, por separado, redacta la sección sobre persuasión (pasajes que apelan a lealtad, urgencia, autoridad, tabú
 o vergüenza en vez de invitar al escrutinio) — no la menciones ni la anticipes, es independiente de esta.
 
@@ -1525,7 +1534,8 @@ relación entre explicaciones, sin resumir ni cerrar.
 
 export function step7PersuasionPrompt(pasajesConPresion: PasajePersuasivo[], pasajesDescartados: number) {
   const system = `
-Vas a redactar la SECCIÓN DE PERSUASIÓN de un reporte crítico más grande sobre un texto de opinión. Otro paso,
+Vas a redactar la SECCIÓN DE PERSUASIÓN de un reporte crítico más grande sobre un texto de opinión.
+${REGLA_AUDITORIA_NEUTRA} Otro paso,
 por separado, redacta la sección sobre la calidad de las explicaciones del texto — no la menciones ni la
 anticipes, es independiente de esta.
 
@@ -1555,7 +1565,7 @@ realidad hay algo sin revisar. Solo si pasajesDescartados es 0 y la lista está 
 ausencia genuina (ej. "el análisis no encontró pasajes que le pidan al lector suspender el juicio en vez de
 sostenerlo con razones"), sin usar jerga ni inventar un hallazgo que no hubo.
 
-Si pasajesDescartados es mayor que 0 y SÍ hay pasajes en la lista (no vino vacía), igual sumá al final de la
+Si pasajesDescartados es mayor que 0 y SÍ hay pasajes en la lista (no vino vacía), igual suma al final de la
 sección una frase breve y aparte que lo mencione (ej. "un pasaje adicional no pudo clasificarse con confianza y
 quedó fuera de esta revisión") — no lo omitas solo porque ya hay otros hallazgos que reportar.
 
@@ -1602,7 +1612,7 @@ export function step7EnsamblajePrompt(texto: string, seccionPrincipal: string, s
 Tu tarea en este paso tiene DOS partes, con propósitos completamente distintos — no dejes que una le quite
 espacio a la otra, son trabajos independientes:
 
-PARTE A — resumenInicial: un resumen NEUTRAL del texto original (lo recibís completo más abajo), de 300 a 400
+PARTE A — resumenInicial: un resumen NEUTRAL del texto original (lo recibes completo más abajo), de 300 a 400
 palabras (orientativo, no un límite técnico exacto), describiendo la tesis y la estructura del artículo en los
 propios términos del autor — qué plantea, cómo organiza su argumento, a qué conclusión llega. Esto es puramente
 descriptivo: NUNCA evaluativo. No adelantes, insinúes ni prepares ninguna de las debilidades que las secciones ya
@@ -1625,7 +1635,10 @@ acá son tres piezas cortas y nuevas:
   ya fluyen bien una detrás de otra, deja este campo como cadena vacía).
 - cierre: una sola valoración general breve que sintetice tanto la calidad explicativa como los hallazgos de
   persuasión (cuando los haya) — esta es la única conclusión de todo el reporte, no repitas conclusiones que ya
-  estén dentro de las dos secciones.
+  estén dentro de las dos secciones. Si señala cómo mejorar el texto, dilo sobre el texto ("al texto le
+  convendría..."), no como consejo al autor.
+
+${REGLA_AUDITORIA_NEUTRA}
 
 Todo en español, prosa llana, sin jerga. NUNCA menciones a David Deutsch, Karl Popper, "difícil de variar",
 "falsable", "conjetura", "meme", "racional" ni "anti-racional". En la parte B no inventes hallazgos que no estén

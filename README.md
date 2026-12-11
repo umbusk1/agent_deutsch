@@ -9,6 +9,7 @@ El orden es deliberado: primero se detecta el **problema** (el conflicto o tensi
 1. **Problema** (`/api/step1`) — detecta el problema maestro (si lo hay, a lo sumo uno) y los problemas locales del texto, sin mirar ninguna explicación todavía. Si no encuentra ningún conflicto genuino, el pipeline se detiene ahí (ver "Compuerta de rechazo" abajo).
 2. **Explicación** (`/api/step2`) — busca, para cada problema activo, si el texto ofrece una explicación genuina. Incluye el **chequeo de puente**: si una explicación resuelve un problema local sin argumentar cómo se conecta con el problema maestro (lo asume, no lo explica), se marca como una laguna propia (`puente.laguna`), distinta de "fácil de variar" o "sin sustituto genuino".
 3. **Persuasión** (`/api/step1b`) — rama independiente y paralela; nunca alimenta el veredicto, solo el reporte final.
+   **Mapa de dependencias** (`/api/mapa`) — otra rama independiente, en paralelo con Persuasión y Variantes al entrar a "Test". Separa el texto en afirmaciones (A1, A2...), anota qué afirmación necesita a cuál para llegar a lo que el texto quiere explicar, y señala detalles sueltos, saltos (piezas que el texto no dice), flechas flojas, alcance y riesgo, con sugerencias para mejorar el texto. Nunca alimenta el veredicto: se muestra en "Test", se agrega como sección al final del reporte (armada en código, sin otra llamada) y se guarda en el análisis con su dibujo. El código verifica las citas, quita flechas imposibles o circulares y calcula los detalles sueltos a partir de las flechas (ver `src/lib/mapa.ts`).
 4. **Variantes** (`/api/step3`) → **Veredictos** (`/api/step4`) → **Preguntas nuevas / Alcance** (`/api/step5`) → **Relaciones** (`/api/step6`) → **Reporte** (`/api/step7`) — sin cambios de fondo respecto al criterio "difícil de variar" ya existente.
 
 Los problemas detectados en el Paso 1 que no llegan a tener ninguna explicación en el Paso 2 no se descartan: se mencionan en el reporte final como preguntas que el texto deja abiertas.
@@ -23,8 +24,25 @@ Al enviar la apelación (`/api/apelar`), se envía un correo (Resend) a `ADMIN_E
 
 - Next.js 16 (App Router) + TypeScript, desplegado en Vercel
 - API de Anthropic (Claude Sonnet 5) como motor de razonamiento
-- Sin base de datos relacional: el estado de un análisis vive en el navegador durante la sesión; al terminar se descargan `reporte.md` y `tripletas.txt`. Solo el contador de cuota semanal por usuario se guarda en Redis (Upstash), porque es el único dato que debe sobrevivir entre sesiones.
+- Redis (Upstash) como única base de datos: no hay base relacional. El análisis se arma paso a paso en el navegador y, al terminar el reporte, se guarda completo en Redis (`src/lib/analisis.ts`), donde queda en la **Biblioteca** compartida (la portada). También viven en Redis: el cupo semanal de cada usuario, las sesiones de **Mejora** y la lista de **versiones** de cada texto, las comparaciones, y dos registros técnicos (duración y consumo de cada paso, errores de stream).
 - Protección de acceso mediante HTTP Basic Auth **por usuario** (usuario + contraseña definidos en `APP_USERS`), cada uno con su propio límite semanal de análisis (o sin límite).
+
+## Qué se guarda en Redis
+
+| Clave (prefijo `agente-deutsch:`) | Qué es |
+| --- | --- |
+| `analisis:*` y `analisis:index` | Cada análisis terminado (texto, problemas, explicaciones, veredictos, reporte, mapa, consumo) y el índice de la Biblioteca. |
+| Versiones y Mejora | Sesiones de Mejora por explicación o pasaje, TextoV2 y la cadena de versiones de un mismo texto (`src/lib/mejora.ts`, `src/lib/versiones.ts`). |
+| `comparacion:*` | Comparaciones entre dos análisis. |
+| Cupo semanal | Contador por usuario y semana (`src/lib/usage.ts`). |
+| `step-timings` | Últimas 300 invocaciones de cada paso: ruta, duración, desenlace y tokens usados. Solo admin, en `GET /api/step-timings`. |
+| `stream-errors`, `nota-mentor-rechazos` | Registros técnicos para diagnosticar fallas. |
+
+## Costo por análisis
+
+Cada llamada a Claude anota los tokens que usó (entrada, salida y caché) en el paso que la hizo (`src/lib/consumo-servidor.ts`). Cada paso devuelve su consumo junto con su resultado; el navegador lo suma, muestra el total al pie del reporte ("Costo de este análisis: N llamadas a Claude · X tokens · unos US$ Y") y lo guarda con el análisis, así que también se ve al abrirlo desde la Biblioteca. Los pasos repetidos cuentan, porque también se pagan.
+
+El monto en dólares es una **estimación** con los precios de lista que están en `src/lib/consumo.ts`. Si cambia el modelo (`MODEL` en `src/lib/anthropic.ts`) o los precios, hay que actualizar ese archivo. La cifra exacta está siempre en la consola de Anthropic.
 
 ## Variables de entorno
 

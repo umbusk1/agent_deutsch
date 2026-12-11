@@ -1,0 +1,193 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { REGLA_IDIOMA } from "./prompts";
+
+type Schema = Anthropic.Tool["input_schema"];
+
+// Mapa de dependencias (2026-11). Lectura aparte del texto entero, como step1BPrompt: no recibe problemas,
+// explicaciones ni veredictos de otros pasos, para que el mapa no se acomode a lo que ya decidieron. Su papel
+// es de auditoría: mostrar qué partes del texto están amarradas entre sí y cuáles se podrían cambiar sin
+// consecuencias, sin decir si el texto es verdadero y sin hablarle al autor (todo en tercera persona).
+//
+// Lo que el código hace después (ver mapa.ts), para no depender de que el modelo lo reporte bien:
+//   - verifica cada cita contra el texto;
+//   - limpia las flechas (ids inexistentes, autorreferencias, ciclos);
+//   - calcula los detalles sueltos a partir de las flechas (el modelo solo aporta la razón en prosa);
+//   - descarta flechas flojas que no correspondan a una flecha del mapa.
+export function mapaDependenciasPrompt(texto: string) {
+  const system = `
+Vas a dibujar el mapa de dependencias de un texto, para mostrar qué partes del texto están amarradas entre sí
+y cuáles se podrían cambiar sin consecuencias. No juzgues si el texto es verdadero ni si
+estás de acuerdo: examina cómo está construido. Parte del texto crudo, de cero.
+
+SIGUE ESTOS PASOS EN ORDEN
+
+1. LO QUE SE QUIERE EXPLICAR. Di en una frase qué problema o pregunta intenta explicar el texto. Si el texto no
+   lo dice, escribe tu mejor lectura y marca inferido=true. Si el texto es una pregunta bien planteada y no una
+   explicación, marca esPregunta=true, y entonces lo que se quiere explicar es por qué el autor llega a esa
+   pregunta: mapea el argumento que lleva a ella.
+
+2. AFIRMACIONES. Separa el texto en afirmaciones cortas, numeradas A1, A2... en el orden en que aparecen. Cada
+   una en tus palabras (enunciado, una frase corta, de no más de 20 palabras) y con una cita literal breve del
+   texto que la respalde, en su idioma original, copiada exacta. Deja fuera adornos que no afirman nada
+   (saludos, anécdotas de cómo se escribió el texto, frases de cierre sin contenido). Entre 3 y 15 afirmaciones;
+   si el texto da para más, quédate con las que sostienen algo.
+
+3. FLECHAS. Para cada afirmación, anota en "necesita" cuáles otras afirmaciones necesita para sostenerse. La
+   prueba es una sola: si quitas la primera, ¿la segunda se cae o se queda sin razón? Solo entonces hay flecha.
+   - No pongas flechas por cercanía en el texto ni por orden de aparición.
+   - Un verbo como "produce", "causa" o "por eso" no crea una flecha por sí solo: la flecha está en el contenido,
+     no en la palabra que conecta. Y una flecha puede existir sin ese verbo.
+   - Marca llegaALoQueSeExplica=true en las afirmaciones que llegan directamente a lo que se quiere explicar.
+
+4. REVISIÓN. Señala:
+   - Detalles sueltos: afirmaciones que ninguna otra necesita y que tampoco llegan a lo que se quiere explicar.
+     Di por qué: qué pasaría con el resto si se quitaran.
+   - Saltos: lugares donde una afirmación depende de algo que el texto no dice. Escribe la pieza que falta, en
+     una frase, como la diría el autor.
+   - Flechas flojas: flechas que pusiste en el paso 3, pero donde la primera pieza podría cambiarse por otra y la
+     segunda seguiría igual. Da un ejemplo concreto del cambio. Solo puede ser floja una flecha que existe.
+   - Alcance: consecuencias que la cadena explica sin haberlas buscado, si las hay. Si no hay, deja la lista
+     vacía; no las inventes.
+   - Riesgo: si el texto dice qué lo desmentiría o cómo podría ponerse a prueba. Si lo dice, presente=true, una
+     descripción y la cita literal; si no, presente=false, una descripción de lo que falta y la cita vacía. Si
+     una de tus afirmaciones es la que dice cómo se pondría a prueba el texto, pon su id en afirmacionId (no
+     cuenta como detalle suelto aunque ninguna otra la necesite); si no, deja afirmacionId vacío.
+
+5. SUGERENCIAS. Para cada problema que señalaste, una sugerencia concreta para mejorar el texto, en una o dos
+   frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere (por
+   ejemplo "A4" o "salto antes de A6").
+
+CÓMO ESCRIBIR
+
+Usa frases simples. Todo, sugerencias incluidas, es una auditoría neutra del texto: habla del texto en tercera
+persona ("el texto podría precisar...", "convendría decir..."), nunca le hables al autor ni lo trates de tú
+("podrías", "tu texto"). Aciertos y fallas van en el mismo tono neutro. No uses jerga de filosofía de la ciencia
+ni nombres de autores: quien lo lea debe encontrar prosa ordinaria. Si algo es una
+interpretación tuya, dilo.
+
+${REGLA_IDIOMA}
+`.trim();
+
+  const user = `Texto a mapear:\n\n${texto}`;
+
+  const inputSchema: Schema = {
+    type: "object",
+    properties: {
+      queSeExplica: {
+        type: "object",
+        properties: {
+          enunciado: { type: "string", description: "En una frase, qué quiere explicar el texto" },
+          inferido: { type: "boolean", description: "true si el texto no lo dice y es tu mejor lectura" },
+        },
+        required: ["enunciado", "inferido"],
+        additionalProperties: false,
+      },
+      esPregunta: {
+        type: "boolean",
+        description: "true si el texto es una pregunta y no una explicación; se mapea el argumento que lleva a ella",
+      },
+      afirmaciones: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "A1, A2... en orden de aparición" },
+            enunciado: { type: "string", description: "La afirmación en tus palabras, una frase corta" },
+            cita: { type: "string", description: "Fragmento literal del texto que la respalda, en su idioma original" },
+            necesita: {
+              type: "array",
+              items: { type: "string" },
+              description: "Ids de las afirmaciones sin las cuales esta se cae o queda sin razón",
+            },
+            llegaALoQueSeExplica: { type: "boolean" },
+          },
+          required: ["id", "enunciado", "cita", "necesita", "llegaALoQueSeExplica"],
+          additionalProperties: false,
+        },
+      },
+      detallesSueltos: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            afirmacionId: { type: "string" },
+            razon: { type: "string" },
+          },
+          required: ["afirmacionId", "razon"],
+          additionalProperties: false,
+        },
+      },
+      saltos: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            afirmacionId: { type: "string", description: "La afirmación que queda sin apoyo" },
+            piezaFaltante: { type: "string", description: "Lo que el texto no dice y haría falta, en una frase" },
+            razon: { type: "string" },
+          },
+          required: ["afirmacionId", "piezaFaltante", "razon"],
+          additionalProperties: false,
+        },
+      },
+      flechasFlojas: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            desde: { type: "string", description: "Id de la afirmación necesitada" },
+            hacia: { type: "string", description: "Id de la afirmación que la necesita" },
+            ejemploCambio: { type: "string", description: "Un cambio concreto de la primera que dejaría igual a la segunda" },
+          },
+          required: ["desde", "hacia", "ejemploCambio"],
+          additionalProperties: false,
+        },
+      },
+      alcance: { type: "array", items: { type: "string" } },
+      riesgo: {
+        type: "object",
+        properties: {
+          presente: { type: "boolean" },
+          descripcion: { type: "string" },
+          cita: { type: "string", description: "Cita literal si presente=true; vacía si no" },
+          afirmacionId: { type: "string", description: "Id de la afirmación que dice cómo se pondría a prueba el texto, o vacío" },
+        },
+        required: ["presente", "descripcion", "cita", "afirmacionId"],
+        additionalProperties: false,
+      },
+      sugerencias: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            sobre: { type: "string" },
+            sugerencia: { type: "string" },
+          },
+          required: ["sobre", "sugerencia"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: [
+      "queSeExplica",
+      "esPregunta",
+      "afirmaciones",
+      "detallesSueltos",
+      "saltos",
+      "flechasFlojas",
+      "alcance",
+      "riesgo",
+      "sugerencias",
+    ],
+    additionalProperties: false,
+  };
+
+  return {
+    system,
+    user,
+    toolName: "reportar_mapa_dependencias",
+    toolDescription:
+      "Reporta el mapa de dependencias del texto: lo que quiere explicar, sus afirmaciones, qué afirmación necesita a cuál, y la revisión (detalles sueltos, saltos, flechas flojas, alcance, riesgo) con sugerencias para mejorar el texto.",
+    inputSchema,
+  };
+}

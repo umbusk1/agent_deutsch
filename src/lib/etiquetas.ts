@@ -1,4 +1,14 @@
-import type { Veredicto, PasajePersuasivo, TipoCambioVersion, EtiquetaTransicion } from "./types";
+import type {
+  Veredicto,
+  PasajePersuasivo,
+  TipoCambioVersion,
+  EtiquetaTransicion,
+  Problema,
+  ResultadoVariante,
+  Relacion,
+  Descartada,
+  Alcance,
+} from "./types";
 
 /**
  * Vocabulario de PRESENTACIÓN: cómo se muestran en pantalla los valores internos de veredicto/mecanismo.
@@ -21,6 +31,36 @@ export const ETIQUETAS_MECANISMO: Record<PasajePersuasivo["mecanismo"], string> 
   Racional: "Abre el argumento",
   AntiRacional: "Cierra el argumento",
   Mixto: "Parcialmente abre el argumento",
+};
+
+export const ETIQUETAS_TIPO_PROBLEMA: Record<Problema["tipo"], string> = {
+  maestro: "Problema central",
+  local: "Problema secundario",
+};
+
+/** Resultado de una variante: si cambiar ese detalle deja a la explicación sin funcionar o no. */
+export const ETIQUETAS_RESULTADO_VARIANTE: Record<ResultadoVariante["resultado"], string> = {
+  rompe: "El cambio la rompe",
+  sobrevive: "Aguanta el cambio",
+};
+
+/** Variantes de tipo conocimiento_nuevo: un hecho nuevo o imprevisto, evaluado aparte. */
+export const ETIQUETA_ALGO_NUEVO = "Si surge algo nuevo";
+
+export const ETIQUETAS_RELACION: Record<Relacion["tipo"], string> = {
+  compite_con: "Compiten entre sí",
+  complementa: "Se complementan",
+};
+
+export const ETIQUETAS_DESCARTADA: Record<Descartada["tipo"], string> = {
+  narracion: "Narración",
+  descripcion: "Descripción",
+  juicio_normativo: "Juicio de valor",
+};
+
+export const ETIQUETAS_ALCANCE: Record<Alcance["tipo"], string> = {
+  Amplio: "Amplio: sirve para otros casos",
+  Limitado: "Limitado: solo para este caso",
 };
 
 /** Vocabulario de PRESENTACIÓN de la comparación entre versiones (los valores internos no cambian). */
