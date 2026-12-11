@@ -161,11 +161,10 @@ export default function VersionPage({ params }: { params: Promise<{ id: string }
               return (
                 <div className="item" key={t.explicacionNuevaId}>
                   <div className="item-label">
-                    <span className="badge">{t.explicacionNuevaId}</span>
                     <span className="badge">{ETIQUETAS_TRANSICION[t.etiqueta]}</span>
                     {t.explicacionAnteriorId && (
                       <span>
-                        Antes ({t.explicacionAnteriorId}):{" "}
+                        Antes:{" "}
                         {t.veredictoAnterior ? ETIQUETAS_VEREDICTO[t.veredictoAnterior] : "sin resultado"} · Ahora:{" "}
                         {t.veredictoNuevo ? ETIQUETAS_VEREDICTO[t.veredictoNuevo] : "sin resultado"}
                       </span>
@@ -193,9 +192,6 @@ export default function VersionPage({ params }: { params: Promise<{ id: string }
                   const e = explicacion(anterior, eid);
                   return (
                     <div className="item" key={eid}>
-                      <div className="item-label">
-                        <span className="badge">{eid}</span>
-                      </div>
                       {e && <p className="quote">{e.resumen}</p>}
                     </div>
                   );

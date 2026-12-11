@@ -52,7 +52,7 @@ export function Header() {
                 disabled={!clickable}
                 onClick={() => pipeline.onStepClick(i)}
               >
-                {i}. {label}
+                {i + 1}. {label}
               </button>
             );
           })}

@@ -2,6 +2,14 @@
 
 import { armarDibujo, type FlechaDibujo, type NodoDibujo } from "@/lib/mapa";
 import type { MapaDependencias as Mapa } from "@/lib/types";
+import { Ayuda } from "@/components/Ayuda";
+import { etiquetaAfirmacion, limpiarCodigos } from "@/lib/codigos";
+
+/** "2", "2 y 3", "2, 3 y 4" a partir de A2, A3, A4. */
+function numeros(ids: string[]): string {
+  const n = ids.map((id) => id.match(/\d+/)?.[0] ?? id);
+  return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} y ${n[n.length - 1]}`;
+}
 
 const ANCHO = 200;
 const SEP_X = 24;
@@ -138,8 +146,9 @@ function estiloNodo(n: NodoDibujo): { borde: string; trazo?: string; grosor: num
 function etiquetaNodo(n: NodoDibujo): string {
   if (n.tipo === "objetivo") return "Lo que quiere explicar";
   if (n.tipo === "falta") return "Falta";
-  if (n.riesgo) return `${n.id} · cómo ponerlo a prueba`;
-  return n.suelto ? `${n.id} · suelto` : n.id;
+  const nombre = etiquetaAfirmacion(n.id);
+  if (n.riesgo) return `${nombre} · cómo probarla`;
+  return n.suelto ? `${nombre} · suelta` : nombre;
 }
 
 export function DibujoMapa({ mapa }: { mapa: Mapa }) {
@@ -222,6 +231,9 @@ export function DibujoMapa({ mapa }: { mapa: Mapa }) {
 }
 
 export function MapaDependencias({ mapa }: { mapa: Mapa }) {
+  // El modelo a veces nombra afirmaciones por su código (A4) dentro de sus textos: se muestran como "afirmación 4".
+  const nombres = Object.fromEntries(mapa.afirmaciones.map((a) => [a.id, etiquetaAfirmacion(a.id).toLowerCase()]));
+  const limpiar = (t: string) => limpiarCodigos(t, nombres);
   return (
     <div>
       {mapa.esPregunta && (
@@ -231,21 +243,31 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
         </p>
       )}
       <p style={{ marginBottom: "1rem" }}>
-        <strong>Lo que quiere explicar{mapa.queSeExplica.inferido ? " (lectura del Agente)" : ""}:</strong>{" "}
-        {mapa.queSeExplica.enunciado}
+        <strong>
+          Lo que quiere explicar{mapa.queSeExplica.inferido ? " (lectura del Agente)" : ""}
+          <Ayuda clave="queSeExplica" />:
+        </strong>{" "}
+        {limpiar(mapa.queSeExplica.enunciado)}
       </p>
 
       <DibujoMapa mapa={mapa} />
 
-      <h4 style={{ marginTop: "1.25rem" }}>Afirmaciones</h4>
+      <h4 style={{ marginTop: "1.25rem" }}>
+        Afirmaciones
+        <Ayuda clave="afirmacion" />
+      </h4>
       {mapa.afirmaciones.map((a) => (
         <div className="item" key={a.id}>
           <div className="item-label">
-            <span className="badge">{a.id}</span>
-            {a.necesita.length > 0 && <span>necesita {a.necesita.join(", ")}</span>}
+            <span className="badge">{etiquetaAfirmacion(a.id)}</span>
+            {a.necesita.length > 0 && (
+              <span>
+                necesita {a.necesita.length === 1 ? "la afirmación" : "las afirmaciones"} {numeros(a.necesita)}
+              </span>
+            )}
             {a.llegaALoQueSeExplica && <span>llega a lo que se quiere explicar</span>}
           </div>
-          <div>{a.enunciado}</div>
+          <div>{limpiar(a.enunciado)}</div>
           {a.cita && <div className="quote">&ldquo;{a.cita}&rdquo;</div>}
           {!a.citaVerificada && (
             <p className="warning-note" style={{ marginTop: "0.4rem" }}>
@@ -265,31 +287,47 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
           <ul>
             {mapa.detallesSueltos.map((d) => (
               <li key={`s-${d.afirmacionId}`}>
-                <strong>Detalle suelto, {d.afirmacionId}:</strong> {d.razon}
+                <strong>
+                  Detalle suelto, {etiquetaAfirmacion(d.afirmacionId).toLowerCase()}
+                  <Ayuda clave="detalleSuelto" />:
+                </strong>{" "}
+                {limpiar(d.razon)}
               </li>
             ))}
             {mapa.saltos.map((s) => (
               <li key={s.id}>
-                <strong>Salto antes de {s.afirmacionId}:</strong> falta &ldquo;{s.piezaFaltante}&rdquo;. {s.razon}
+                <strong>
+                  Salto antes de la {etiquetaAfirmacion(s.afirmacionId).toLowerCase()}
+                  <Ayuda clave="salto" />:
+                </strong>{" "}
+                falta &ldquo;{limpiar(s.piezaFaltante)}&rdquo;. {limpiar(s.razon)}
               </li>
             ))}
             {mapa.flechasFlojas.map((f) => (
               <li key={`f-${f.desde}-${f.hacia}`}>
                 <strong>
-                  Flecha floja {f.desde} → {f.hacia}:
+                  Flecha floja de la {etiquetaAfirmacion(f.desde).toLowerCase()} a la {numeros([f.hacia])}
+                  <Ayuda clave="flechaFloja" />:
                 </strong>{" "}
-                {f.ejemploCambio}
+                {limpiar(f.ejemploCambio)}
               </li>
             ))}
             {mapa.alcance.map((c, i) => (
               <li key={`a-${i}`}>
-                <strong>Alcance:</strong> {c}
+                <strong>
+                  Alcance
+                  <Ayuda clave="alcance" />:
+                </strong>{" "}
+                {limpiar(c)}
               </li>
             ))}
             {mapa.riesgo.descripcion && (
               <li>
-                <strong>{mapa.riesgo.presente ? "Riesgo a la vista:" : "Riesgo sin decir:"}</strong>{" "}
-                {mapa.riesgo.descripcion}
+                <strong>
+                  {mapa.riesgo.presente ? "Riesgo a la vista" : "Riesgo sin decir"}
+                  <Ayuda clave="riesgo" />:
+                </strong>{" "}
+                {limpiar(mapa.riesgo.descripcion)}
               </li>
             )}
           </ul>
@@ -302,8 +340,8 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
           <ul>
             {mapa.sugerencias.map((s, i) => (
               <li key={i}>
-                {s.sobre && <strong>{s.sobre}: </strong>}
-                {s.sugerencia}
+                {s.sobre && <strong>{limpiar(s.sobre)}: </strong>}
+                {limpiar(s.sugerencia)}
               </li>
             ))}
           </ul>
