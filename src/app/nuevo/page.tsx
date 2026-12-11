@@ -15,6 +15,7 @@ import {
   ETIQUETAS_MECANISMO,
   ETIQUETAS_TIPO_PROBLEMA,
   ETIQUETAS_RESULTADO_VARIANTE,
+  ETIQUETA_NO_CUENTA,
   ETIQUETAS_RELACION,
   ETIQUETAS_DESCARTADA,
   ETIQUETAS_ALCANCE,
@@ -451,6 +452,7 @@ export default function Home() {
         explicaciones,
         problemas,
         variantesAceptadas: activas,
+        identificaciones,
       });
       setVariantesAceptadas(activas);
       setVeredictos(data.veredictos);
@@ -1141,6 +1143,8 @@ export default function Home() {
                           <span className="badge">{ETIQUETA_ALGO_NUEVO}</span>
                           <Ayuda clave="algoNuevo" />
                         </span>
+                      ) : v.pieza ? (
+                        <span>Cambia: {sinCodigos(v.pieza)}</span>
                       ) : (
                         <span />
                       )}
@@ -1220,7 +1224,11 @@ export default function Home() {
                       const v = variantesAceptadas.find((x) => x.id === r.varianteId);
                       return (
                         <div key={r.varianteId} style={{ marginBottom: "0.4rem", fontSize: "0.85rem" }}>
-                          <span className="badge">{ETIQUETAS_RESULTADO_VARIANTE[r.resultado]}</span>{" "}
+                          {r.cuenta === false ? (
+                            <span className="badge">{ETIQUETA_NO_CUENTA}</span>
+                          ) : (
+                            <span className="badge">{ETIQUETAS_RESULTADO_VARIANTE[r.resultado]}</span>
+                          )}{" "}
                           {v?.tipo === "conocimiento_nuevo" && <span className="badge">{ETIQUETA_ALGO_NUEVO}</span>}{" "}
                           {v?.descripcion}
                           <div style={{ color: "var(--muted)" }}>{sinCodigos(r.justificacion)}</div>

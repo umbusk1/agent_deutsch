@@ -47,6 +47,9 @@ export type VarianteAceptada = {
   /** Chequeo obligatorio del modelo, por variante: qué elemento fijo preciso preserva y por qué no es una
    * conflación conceptual (test de independencia lógica) — ver step3VariantesPrompt. */
   elementoFijoVerificado: string;
+  /** La pieza del mecanismo que esta variante reemplaza (método por piezas, dic 2026). Ausente en análisis
+   * anteriores y en la variante de conocimiento nuevo. */
+  pieza?: string;
 };
 
 export type VarianteDescartada = {
@@ -59,9 +62,23 @@ export type VarianteDescartada = {
  * fijo/variable de generar los sustitutos, para no mezclar ambas tareas en una sola llamada. */
 export type IdentificacionVariante = {
   tipo: "actor_con_motivo" | "cadena_causal" | "hibrido";
+  /** Desde dic 2026 se llenan a partir de queExplica/piezas (ver normalizarIdentificacion); se conservan para
+   * los análisis guardados antes de ese cambio. */
   elementoFijo: string;
   ingredienteVariable: string;
   dominio: string;
+  /** Método por piezas (dic 2026): lo que la explicación pretende explicar, fijo en toda la prueba. */
+  queExplica?: string;
+  /** Las piezas del mecanismo que hacen el trabajo de explicar; cada una recibe una rival. */
+  piezas?: PiezaMecanismo[];
+  /** Ejemplos, casos, instrumentos o ámbitos que solo ilustran: nunca se cambian en la prueba. */
+  ilustraciones?: string[];
+};
+
+export type PiezaMecanismo = {
+  pieza: string;
+  /** Qué trabajo hace esa pieza para dar cuenta de lo que se explica. */
+  papel: string;
 };
 
 /** Identificación de cada explicación, atada a su id — antes se calculaba en step3/route.ts y se descartaba
@@ -76,6 +93,9 @@ export type ResultadoVariante = {
   varianteId: string;
   resultado: "rompe" | "sobrevive";
   justificacion: string;
+  /** false cuando el paso de resultados nota que la variante no era una rival de verdad (solo cambiaba el
+   * ejemplo o llevaba la idea a otro caso): no cuenta para el resultado principal. Ausente = cuenta. */
+  cuenta?: boolean;
 };
 
 export type Veredicto = {

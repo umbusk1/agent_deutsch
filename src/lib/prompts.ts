@@ -51,6 +51,11 @@ deja de resolver el problema — cada parte de la explicación está haciendo un
 Una explicación es MALA (fácil de variar) cuando puedes cambiarle los detalles y, sin embargo, sigue "explicando"
 el problema igual de bien que antes. Eso revela que los detalles nunca estaban conectados de verdad con el problema:
 la explicación funcionaba más como una fórmula flexible que como una respuesta real.
+
+Los "detalles" que cuentan son las PIEZAS DEL MECANISMO: la causa, el motivo o el eslabón que hace el trabajo de
+explicar. No lo son los ejemplos, casos, instrumentos o escenarios con que el texto ilustra la idea: cambiar el
+ejemplo deja la misma explicación aplicada a otro caso, y eso no la pone a prueba. Tampoco es debilidad que la
+misma idea funcione en muchos casos o ámbitos distintos: eso es su ALCANCE, y es una virtud.
 `.trim();
 
 // TODO: de los 7 pasos que comparten este contexto, solo 3 de ellos usan CRITERIO_EXPLICACION para algo — los
@@ -536,47 +541,64 @@ ninguna oración como no-sobreviviente si no la encuentras.
   };
 }
 
-// Paso 1 de 2 en la generación de variantes: solo identifica qué es fijo y cuál es el "ingrediente variable" —
-// no genera ningún sustituto todavía. Mezclar "identificar qué varía" con "ya generar un reemplazo" en la misma
-// llamada producía sistemáticamente sustituciones que cambiaban de dominio, de tipo de explicación o de sujeto,
-// en vez de sustituciones mínimas genuinas (confirmado empíricamente: explicaciones de tipo cadena causal
-// generaban 0 variantes válidas de 3 intentos, todas autodescartadas por exactamente estos tres errores).
+// Paso 1 de 2 en la generación de variantes: solo desarma la explicación en sus partes — no genera ninguna rival
+// todavía. Mezclar "identificar qué varía" con "ya generar un reemplazo" en la misma llamada producía
+// sistemáticamente reescrituras estructurales (confirmado empíricamente en sep 2026).
+//
+// Método por piezas (dic 2026, ver src/lib/variantes.ts): antes este paso elegía UN "ingrediente variable" tal
+// como aparecía en el texto, y en la práctica solía elegir el ejemplo (la pistola del asalto) o el ámbito (la
+// presión social en las relaciones). Cambiar eso deja la misma idea aplicada a otro caso, así que la explicación
+// "sobrevivía" y salía frágil por la razón equivocada. Ahora separa lo que se explica, las piezas del mecanismo
+// (las únicas que se ponen a prueba) y las ilustraciones (que nunca se cambian).
 export function step3IdentificarPrompt(texto: string, explicacion: Explicacion, problema: Problema) {
   const system = `
 ${CRITERIO_CENTRAL}
 
-Tu tarea en este paso es SOLO identificar, con precisión, qué parte de esta explicación debe quedar fija y cuál
-es el "ingrediente variable" — el detalle concreto que un paso posterior va a intentar sustituir. No generes
-ningún sustituto todavía; eso es trabajo exclusivo del paso siguiente.
+Tu tarea en este paso es SOLO desarmar esta explicación en sus partes, para que un paso posterior la ponga a
+prueba. No propongas ninguna alternativa todavía; eso es trabajo exclusivo del paso siguiente.
 
-Primero, identifica de qué TIPO es esta explicación:
+1. TIPO de explicación:
+- ACTOR-CON-MOTIVO: un sujeto (nombrado o descrito en abstracto) hace o decide algo POR UN MOTIVO.
+- CADENA CAUSAL: no hay sujeto que decida; un factor produce un efecto a través de una cadena impersonal.
+- HÍBRIDO: un actor cuya decisión desencadena una cadena causal impersonal.
 
-- ACTOR-CON-MOTIVO: un sujeto (nombrado o descrito en abstracto — da igual, ej. "el gobierno X" o "un grupo que
-  teme rendir cuentas") hace o decide algo POR UN MOTIVO. El SUJETO es el elemento fijo. El ingrediente variable
-  es el motivo o razón específica que se le atribuye.
-- CADENA CAUSAL: no hay ningún sujeto que decida nada — un factor concreto produce un efecto a través de una
-  cadena impersonal (ej. "la ilegitimidad institucional genera incertidumbre, y esa incertidumbre desalienta la
-  inversión de largo plazo"). La CADENA que conecta causa y efecto (ej. "esa incertidumbre desalienta la
-  inversión de largo plazo") es el elemento fijo. El ingrediente variable es el factor causal concreto que
-  dispara esa cadena (ej. "ilegitimidad institucional").
-- HÍBRIDO: un actor cuya decisión desencadena, a su vez, una cadena causal impersonal — identifica cuál de los
-  dos eslabones es el que la explicación realmente pone en juego antes de clasificar, y trátalo como el tipo
-  correspondiente (actor-con-motivo o cadena causal) para el resto de este paso.
+2. queExplica: lo que la explicación pretende explicar, tal como el texto lo plantea, con los rasgos concretos que
+el texto da como parte del fenómeno o como evidencia. Empieza diciendo si es un CASO CONCRETO (un hecho, un
+episodio, una situación puntual) o una TESIS GENERAL (algo que pasaría siempre que se den ciertas condiciones).
+Esto queda fijo durante toda la prueba.
 
-Luego, extrae el ingrediente variable tal como aparece en la explicación (cítalo o parafraséalo muy de cerca —
-no lo generalices ni lo abstraigas todavía), y nombra su DOMINIO: la categoría concreta a la que pertenece (ej.
-"características institucionales de gobernanza", "incentivo financiero personal", "riesgo regulatorio"). Ese
-dominio es el límite que usará el paso siguiente — los sustitutos que proponga deben quedarse dentro de él.
+3. piezas: las piezas del mecanismo que hacen el trabajo de explicar — la causa, el motivo, el eslabón o la
+condición sin la cual la explicación no llegaría a lo que explica. Entre 1 y 3, en orden de importancia, citadas o
+parafraseadas muy de cerca. Para cada una, en papel, di qué trabajo hace: qué rasgo de lo que se explica cubre. Si
+dos partes hacen el mismo trabajo, son una sola pieza; no inventes piezas para llegar a tres.
 
-Usa mecanismoGeneral (la versión abstracta que ya se extrajo en el Paso 2, sin actores ni hechos específicos de
-este texto) como ayuda para separar lo fijo de lo variable: resumen es la instancia concreta, mecanismoGeneral ya
-muestra el patrón general del que el ingrediente variable es un caso particular.
+4. ilustraciones: lo que el texto usa solo para ilustrar o aplicar la idea — ejemplos, casos, personajes,
+instrumentos, escenarios, ámbitos. No son piezas y nunca se cambiarán en la prueba. Puede quedar vacía.
+
+Cómo separar una pieza de una ilustración: imagina que la cambias. Si cambia LO QUE LA EXPLICACIÓN AFIRMA que
+produce el fenómeno, es una pieza. Si solo cambia EL CASO al que se aplica la misma idea (otro instrumento, otro
+escenario, otro ámbito, otro personaje), es una ilustración. Cuando lo que se explica es una tesis general, los
+casos concretos que la acompañan casi siempre son ilustraciones. Cuando es un caso concreto, la causa o el motivo
+que se le atribuye a ese caso es una pieza.
+
+Ejemplos:
+- "Las reglas de tránsito reducen los choques porque hacen predecible lo que hará el otro conductor: en un cruce con
+  semáforo nadie duda quién pasa." queExplica: tesis general, por qué las reglas de tránsito reducen los choques.
+  Pieza: hacen predecible lo que hará el otro conductor (papel: explica por qué disminuyen los encuentros
+  inesperados que terminan en choque). Ilustraciones: el cruce, el semáforo.
+- "Los alquileres del barrio subieron en 2024 porque llegaron turistas que compiten por los mismos
+  apartamentos." queExplica: caso concreto, la subida de alquileres de ese barrio en 2024. Piezas: la llegada de
+  turistas (papel: aumenta la demanda); que compiten por los mismos apartamentos (papel: une esa demanda con el
+  precio). Ilustraciones: ninguna.
+
+Usa mecanismoGeneral (la versión abstracta extraída en el paso anterior, sin actores ni hechos específicos) como
+ayuda: lo que se repite entre resumen y mecanismoGeneral suele ser una pieza; lo que solo aparece en resumen suele
+ser el caso o la ilustración.
 
 A veces resumen no es una paráfrasis prolija sino una cita real editada por el usuario — más cruda, a veces con
 pronombres o referencias ("esto", "ellos", "esa medida") que dependen de una oración anterior que no viaja con el
-fragmento aislado. Resuélvelas usando el texto original de arriba antes de clasificar. Si algo sigue siendo
-ambiguo incluso con ese contexto completo, trátalo como parte del elemento fijo en vez de adivinar a qué se
-refiere — una identificación conservadora es mejor que una inventada.
+fragmento aislado. Resuélvelas usando el texto original de arriba. Si algo sigue siendo ambiguo incluso con ese
+contexto, no lo cuentes como pieza — una identificación conservadora es mejor que una inventada.
 `.trim();
 
   const user = `Texto original (para contexto):\n\n${texto}\n\nExplicación:\n${JSON.stringify(
@@ -592,34 +614,65 @@ refiere — una identificación conservadora es mejor que una inventada.
         type: "string",
         enum: ["actor_con_motivo", "cadena_causal", "hibrido"],
       },
-      elementoFijo: {
+      queExplica: {
         type: "string",
-        description: "El sujeto (actor-con-motivo) o la cadena/mecanismo completo (cadena causal) que debe permanecer igual en toda variante",
+        description:
+          "Lo que la explicación pretende explicar, empezando por 'Caso concreto:' o 'Tesis general:', con los rasgos que el texto da. Queda fijo en toda la prueba.",
       },
-      ingredienteVariable: {
-        type: "string",
-        description: "El detalle concreto específico —tal como aparece en la explicación— que sí se puede sustituir",
+      piezas: {
+        type: "array",
+        minItems: 1,
+        maxItems: 3,
+        description: "Las piezas del mecanismo que hacen el trabajo de explicar, en orden de importancia. Nunca ejemplos ni ámbitos.",
+        items: {
+          type: "object",
+          properties: {
+            pieza: { type: "string", description: "La pieza, citada o parafraseada muy de cerca" },
+            papel: { type: "string", description: "Qué trabajo hace: qué rasgo de lo que se explica cubre" },
+          },
+          required: ["pieza", "papel"],
+        },
       },
-      dominio: {
-        type: "string",
-        description: "La categoría o campo al que pertenece el ingrediente variable, que limita qué sustitutos son válidos",
+      ilustraciones: {
+        type: "array",
+        description: "Ejemplos, casos, personajes, instrumentos, escenarios o ámbitos que solo ilustran la idea. Pueden ser ninguno.",
+        items: { type: "string" },
       },
     },
-    required: ["tipo", "elementoFijo", "ingredienteVariable", "dominio"],
+    required: ["tipo", "queExplica", "piezas", "ilustraciones"],
   };
 
   return {
     system,
     user,
     toolName: "reportar_identificacion",
-    toolDescription: "Identifica el elemento fijo y el ingrediente variable de esta explicación, sin generar todavía ningún sustituto.",
+    toolDescription: "Desarma la explicación en lo que explica, las piezas de su mecanismo y sus ilustraciones, sin proponer todavía ninguna alternativa.",
     inputSchema,
   };
 }
 
-// Paso 2 de 2: recibe la identificación ya hecha (sin volver a juzgar tipo/elemento fijo) y solo propone valores
-// alternativos para el ingrediente ya nombrado — una tarea mucho más angosta y mecánica que "identifica y genera
-// a la vez", que es donde el modelo derrapaba hacia reescrituras estructurales.
+// Cómo se desarmó la explicación, en el formato que leen los pasos de variantes y de resultados. Si la
+// identificación viene sin piezas (forma antigua), cae a los campos de antes para no romper nada.
+function bloqueIdentificacion(identificacion: IdentificacionVariante): string {
+  const piezas = identificacion.piezas?.length
+    ? identificacion.piezas
+    : [{ pieza: identificacion.ingredienteVariable, papel: "" }];
+  const lineasPiezas = piezas
+    .map((p, i) => `  P${i + 1}. "${p.pieza}"${p.papel ? ` (papel: ${p.papel})` : ""}`)
+    .join("\n");
+  const ilustraciones = identificacion.ilustraciones?.length
+    ? identificacion.ilustraciones.map((i) => `"${i}"`).join(", ")
+    : "ninguna señalada";
+  return `- Tipo: ${identificacion.tipo}
+- Lo que explica (queda fijo en toda variante): "${identificacion.queExplica || identificacion.elementoFijo}"
+- Piezas del mecanismo (las únicas que se ponen a prueba):
+${lineasPiezas}
+- Ilustraciones (ejemplos, casos o ámbitos; NUNCA se cambian): ${ilustraciones}`;
+}
+
+// Paso 2 de 2: recibe la identificación ya hecha (sin volver a juzgarla) y arma UNA rival por pieza. Una por pieza
+// (no 2-3 sobre un mismo detalle elegido al azar) para que cada parte del mecanismo se pruebe una vez y el resultado
+// no dependa de qué detalle se escogió en esa corrida (ver src/lib/variantes.ts).
 export function step3VariantesPrompt(
   texto: string,
   explicacion: Explicacion,
@@ -629,85 +682,54 @@ export function step3VariantesPrompt(
   const system = `
 ${CRITERIO_CENTRAL}
 
-En el paso anterior ya se identificó, para esta explicación:
-- Tipo: ${identificacion.tipo}
-- Elemento fijo (debe permanecer igual en toda variante, palabra por palabra si hace falta): "${identificacion.elementoFijo}"
-- Ingrediente variable (el único detalle que puedes sustituir): "${identificacion.ingredienteVariable}"
-- Dominio (los sustitutos deben quedarse dentro de esta categoría, nunca saltar a otra): "${identificacion.dominio}"
+En el paso anterior se desarmó esta explicación así:
+${bloqueIdentificacion(identificacion)}
 
-Tu tarea ahora: proponer 2 o 3 valores ALTERNATIVOS para el ingrediente variable, dentro del mismo dominio, y
-para cada uno construir la descripción completa de la variante — la explicación original con el ingrediente
-variable reemplazado por el nuevo valor, dejando el elemento fijo y todo lo demás literalmente igual.
+Tu tarea: para CADA pieza, en el orden dado, construye UNA explicación rival — la misma explicación con esa pieza
+reemplazada por otra distinta que alguien podría proponer razonablemente para dar cuenta de lo mismo, dejando
+igual lo que se explica, las demás piezas y las ilustraciones. Una rival por pieza, ni más ni menos. Así cada
+pieza se pone a prueba una vez.
 
-Ya no tienes que descubrir qué varía — eso ya se hizo en el paso anterior. Tu único trabajo es de generación
-dentro de un dominio ya delimitado, y encontrar varios miembros de una misma categoría casi siempre es posible:
-si el dominio es "características institucionales de gobernanza", otros miembros obvios incluyen informalidad
-administrativa, discrecionalidad regulatoria, opacidad presupuestaria, debilidad del sistema judicial, etc. — no
-hace falta que sean creativos o insólitos, solo que sean genuinamente distintos entre sí y pertenezcan al mismo
-dominio.
+Qué es una rival genuina: una afirmación DISTINTA sobre qué produce el fenómeno, que podría ser verdadera aunque la
+pieza original fuera falsa, y que compite por explicar exactamente lo mismo. Ejemplos:
+- Tránsito (pieza: "hacen predecible lo que hará el otro conductor"). Rival: "las multas asustan a los conductores
+  imprudentes" — compite por explicar la misma reducción de choques con otra causa.
+- Alquileres (pieza: "la llegada de turistas"). Rival: "la llegada de estudiantes universitarios" o "el aumento
+  del costo de construir". Compiten por explicar la misma subida en el mismo barrio.
 
-PRIMER PASO OBLIGATORIO: antes de construir ninguna descripción de variante, llena candidatosBrutos con al menos
-4 o 5 valores CRUDOS — sustantivos o frases cortas (ej. "informalidad administrativa", "discrecionalidad
-regulatoria"), NO oraciones completas ni descripciones de variante — que consideres como posible reemplazo del
-ingrediente variable, dentro del dominio indicado. Escribe esta lista antes de evaluar cuáles califican; es tu
-espacio para pensar en voz alta, no el resultado final.
+Elige la rival MÁS FUERTE para cada pieza: la que un lector serio propondría y que tenga más chance de explicar lo
+mismo. Una rival absurda que obviamente falla no pone a prueba nada.
 
-SEGUNDO PASO: para cada valor de candidatosBrutos, evalúa si de verdad pertenece al dominio y mantiene intacto el
-elemento fijo al sustituirlo. Los que sí califiquen, constrúyelos como una descripción completa de variante en
-variantesAceptadas con tipo "sustitucion_minima" (máximo 2-3, elige los mejores si sobran). Los que no, repórtalos
-en variantesDescartadas explicando cuál de los tres errores de abajo cometieron — no los omitas silenciosamente.
+Lo que NO es una rival, y va a variantesDescartadas con su motivo en palabras llanas:
+- Solo cambia una ilustración: otro ejemplo, instrumento, personaje o escenario con el mismo mecanismo (el semáforo
+  por una señal de pare; un cruce por una rotonda). Motivo: "solo cambia el ejemplo".
+- Lleva el mismo mecanismo a otro caso o ámbito (la misma idea de
+  predecibilidad aplicada al fútbol o al tráfico aéreo en vez de a las calles). Eso mide hasta dónde llega la explicación, que es una virtud y no una falla. Motivo: "es la misma
+  explicación aplicada a otro caso".
+- Dice lo mismo que la pieza original con otras palabras, o es un caso particular de ella. Motivo: "dice lo mismo
+  con otras palabras".
+- Cambia lo que se explica o termina resolviendo otro problema. Motivo: "explica otra cosa".
 
-Ejemplos de sustitución mínima VÁLIDA (ingrediente original → alternativa, mismo dominio, mismo elemento fijo):
-- [cadena causal] elemento fijo "esa incertidumbre desalienta la inversión de largo plazo", ingrediente
-  "ilegitimidad institucional" → alternativa "informalidad administrativa" (mismo dominio: características
-  institucionales de gobernanza). Variante resultante: "la informalidad administrativa genera incertidumbre que
-  desalienta la inversión de largo plazo".
-- [cadena causal] elemento fijo "limita la construcción, lo cual reduce la oferta y sube los precios",
-  ingrediente "restricciones de zonificación" → alternativa "impuestos prediales elevados a la construcción
-  nueva" (mismo dominio: política regulatoria de vivienda).
-- [actor-con-motivo] elemento fijo "el remanente chavista cede recursos con tal de...", ingrediente "evitar el
-  costo de su ilegitimidad" → alternativa "asegurar impunidad penal para sus líderes" (mismo dominio:
-  auto-preservación frente a la rendición de cuentas).
-- [actor-con-motivo] elemento fijo "el gerente aprueba el proyecto riesgoso porque quiere...", ingrediente
-  "cumplir la meta trimestral de ventas" → alternativa "asegurar su bono anual" (mismo dominio: incentivo
-  financiero personal).
+Procedimiento:
+1. candidatosBrutos: para cada pieza, 2 o 3 reemplazos crudos (frases cortas, no oraciones completas), cada uno
+   precedido por el número de su pieza (ej. "P1: cálculo de costos", "P1: miedo a la vergüenza"). Es tu espacio
+   para pensar antes de elegir.
+2. Para cada pieza, elige el mejor candidato que sea una rival genuina y constrúyelo en variantesAceptadas con tipo
+   "sustitucion_minima": en descripcion, la explicación completa con la pieza reemplazada; en pieza, el texto de la
+   pieza que reemplaza tal como viene arriba; en elementoFijoVerificado, una frase que diga qué afirma la rival en
+   lugar de la pieza original y por qué no es solo otro ejemplo ni la misma idea llevada a otro caso.
+3. Los candidatos que no califiquen van a variantesDescartadas con su motivo — no los omitas en silencio.
 
-Antes de aceptar cada propuesta como válida, verifica que el valor alternativo sí pertenezca al dominio indicado
-y que la variante resultante mantenga intacto el elemento fijo. Si al proponer un valor notas que en realidad se
-sale del dominio, cambia el elemento fijo, o convierte esto en un tipo de explicación distinto, repórtalo en
-variantesDescartadas explicando cuál de estos cuatro errores cometió — sigue siendo información valiosa, aunque el
-paso anterior ya haya fijado qué ingrediente sustituir:
-- Cambio de DOMINIO (la alternativa pertenece a una categoría distinta a la indicada).
-- Cambio de TIPO de explicación (convierte una cadena causal impersonal en un motivo de un actor, o viceversa).
-- Cambio de ELEMENTO FIJO (el sujeto, o la cadena/mecanismo, terminó siendo distinto al indicado).
-- Cambio de ELEMENTO FIJO por CONFLACIÓN CONCEPTUAL: el más difícil de notar, porque la alternativa suena del
-  mismo campo semántico que el original y por eso parece una sustitución mínima cuando en realidad cambió de
-  mecanismo. El test es de INDEPENDENCIA LÓGICA: pregúntate si la amenaza/motivo de la variante podría ser
-  verdadera mientras la amenaza/motivo ORIGINAL es falsa, o viceversa. Si la respuesta es sí, no es el mismo
-  elemento fijo, aunque ambos pertenezcan a la misma categoría general. Ejemplo real de este error: una
-  explicación dice que una élite bloquea la democratización porque teme que se escrutine la PROCEDENCIA/
-  legitimidad de su riqueza; una variante propone en cambio que la élite teme la EXPROPIACIÓN del activo. Ambos
-  son "autoprotección económica" (mismo campo semántico), pero son lógicamente independientes: se puede temer la
-  expropiación de una riqueza perfectamente legítima, y se puede temer el escrutinio del origen sin ningún riesgo
-  de expropiación. Eso no es sustitución mínima — es cambio de elemento fijo disfrazado.
+Si para alguna pieza no encuentras ninguna rival genuina después de enumerar candidatos, no la fuerces: esa pieza
+queda sin variante y sus intentos van a variantesDescartadas.
 
 Si la explicación hace una afirmación sobre el futuro, o extrapola hacia adelante una tendencia actual, genera
-SIEMPRE una variante adicional (más allá de las 2 o 3 de tipo "sustitucion_minima") con tipo "conocimiento_nuevo":
-un escenario donde surge conocimiento nuevo —una innovación, un cambio de política, un desarrollo imprevisto— que
-altera la trayectoria que la explicación asume. Descríbela con suficiente detalle concreto (qué tipo de
-desarrollo, cómo altera la trayectoria) para que sea evaluable como las demás. Va en variantesAceptadas (no la
-descartes por "ser complementaria": existe específicamente para poner a prueba si la explicación deja espacio
-para que algo así ocurra) — pero prueba algo distinto de una sustitución de dominio, así que el paso siguiente la
-evaluará y reportará por separado del veredicto principal. Es la única variante que puede llevar tipo
-"conocimiento_nuevo"; nunca la confundas con una sustitución mínima ni generes más de una por explicación.
-
-Devolver variantesAceptadas Y variantesDescartadas ambas vacías debería ser un resultado raro, reservado para
-cuando el dominio indicado es genuinamente tan estrecho que no admite ningún otro miembro genuino (esto es
-distinto de "no se me ocurre nada ahora mismo" — vuelve a intentar la enumeración de candidatos antes de
-concluir esto). No fuerces una variante artificial ni la disfraces cambiando lo que debía quedarse fijo solo para
-no dejar la lista vacía — pero tampoco declares vacío sin haber enumerado activamente varios candidatos primero.
-
-Reporta las variantes aceptadas (sustitutos genuinos) por separado de las descartadas, con su motivo de descarte.
+SIEMPRE una variante adicional (más allá de las rivales de cada pieza) con tipo "conocimiento_nuevo": un escenario
+donde surge conocimiento nuevo —una innovación, un cambio de política, un desarrollo imprevisto— que altera la
+trayectoria que la explicación asume. Descríbela con suficiente detalle concreto para que sea evaluable. Va en
+variantesAceptadas (no la descartes por "ser complementaria": existe para poner a prueba si la explicación deja
+espacio para que algo así ocurra), sin campo pieza, y el paso siguiente la evaluará aparte del resultado principal.
+Es la única variante que puede llevar tipo "conocimiento_nuevo"; nunca generes más de una por explicación.
 `.trim();
 
   const user = `Texto original (para contexto):\n\n${texto}\n\nExplicación:\n${JSON.stringify(
@@ -721,28 +743,30 @@ Reporta las variantes aceptadas (sustitutos genuinos) por separado de las descar
     properties: {
       candidatosBrutos: {
         type: "array",
-        description: "PRIMER PASO: al menos 4-5 valores crudos (sustantivos o frases cortas, no oraciones completas) que consideraste para el ingrediente variable, antes de vetar cuáles califican.",
+        description: "PRIMER PASO: 2 o 3 reemplazos crudos por pieza, cada uno precedido por su número de pieza (ej. 'P1: ...'), antes de elegir.",
         items: { type: "string" },
       },
       variantesAceptadas: {
         type: "array",
         maxItems: 4,
-        description: "Puede quedar vacío si genuinamente no se encontró ningún sustituto genuino — no se debe forzar una entrada aquí solo para no dejarlo vacío.",
+        description: "Una rival por pieza (tipo sustitucion_minima) y, si aplica, una de conocimiento_nuevo. Puede quedar sin rival una pieza que genuinamente no la tenga.",
         items: {
           type: "object",
           properties: {
-            descripcion: { type: "string", description: "Descripción de la variante (sustituto genuino), no vacía" },
+            descripcion: { type: "string", description: "La explicación completa con la pieza reemplazada, no vacía" },
             tipo: {
               type: "string",
               enum: ["sustitucion_minima", "conocimiento_nuevo"],
-              description: "'conocimiento_nuevo' solo para la variante especial de desarrollo futuro/imprevisto, si aplica — a lo sumo una por explicación",
+              description: "'sustitucion_minima' para la rival de una pieza; 'conocimiento_nuevo' solo para la variante especial de desarrollo futuro, a lo sumo una",
             },
-            // Obligatorio para forzar el chequeo real, no solo declarado en prosa (ver el error de conflación
-            // conceptual arriba) — mismo tipo de scaffolding obligatorio que candidatosBrutos.
+            pieza: {
+              type: "string",
+              description: "La pieza que esta variante reemplaza, tal como viene en la identificación. Omítelo en la de conocimiento_nuevo.",
+            },
             elementoFijoVerificado: {
               type: "string",
               description:
-                "En una frase: el elemento fijo PRECISO (no la categoría general) que esta variante preserva, y por qué el motivo/mecanismo original y el de esta variante no son lógicamente independientes entre sí — si uno podría ser verdadero sin el otro, esta variante no calificaba como sustitución mínima.",
+                "En una frase: qué afirma la rival en lugar de la pieza original, y por qué no es solo otro ejemplo ni la misma idea llevada a otro caso.",
             },
           },
           required: ["descripcion", "tipo", "elementoFijoVerificado"],
@@ -750,12 +774,15 @@ Reporta las variantes aceptadas (sustitutos genuinos) por separado de las descar
       },
       variantesDescartadas: {
         type: "array",
-        maxItems: 5,
+        maxItems: 6,
         items: {
           type: "object",
           properties: {
             descripcion: { type: "string" },
-            motivo: { type: "string", description: "Por qué se descarta (ej. cambio de dominio, de tipo, de elemento fijo, o conflación conceptual — cita el test de independencia lógica si aplica)" },
+            motivo: {
+              type: "string",
+              description: "Por qué no es una rival: solo cambia el ejemplo, es la misma explicación aplicada a otro caso, dice lo mismo con otras palabras, o explica otra cosa",
+            },
           },
           required: ["descripcion", "motivo"],
         },
@@ -768,7 +795,7 @@ Reporta las variantes aceptadas (sustitutos genuinos) por separado de las descar
     system,
     user,
     toolName: "reportar_variantes",
-    toolDescription: "Reporta las variantes aceptadas y descartadas, sustituyendo solo el ingrediente variable ya identificado.",
+    toolDescription: "Reporta una explicación rival por cada pieza del mecanismo, y los candidatos descartados con su motivo.",
     inputSchema,
   };
 }
@@ -777,37 +804,41 @@ export function step4Prompt(
   texto: string,
   explicacion: Explicacion,
   problema: Problema,
-  variantes: VarianteAceptada[]
+  variantes: VarianteAceptada[],
+  identificacion?: IdentificacionVariante
 ) {
   const system = `
 ${CRITERIO_CENTRAL}
+${identificacion ? `\nAsí se desarmó esta explicación en el paso anterior:\n${bloqueIdentificacion(identificacion)}\n` : ""}
+Tu tarea en este paso: cada variante de tipo "sustitucion_minima" es una explicación RIVAL, la original con una
+pieza de su mecanismo reemplazada por otra. Decide, para cada una, si la rival da cuenta de lo que se explica
+IGUAL DE BIEN que la original:
+- "sobrevive": la rival explica igual de bien todo lo que el texto ofrece; nada en el texto (ni los rasgos del
+  fenómeno ni la evidencia que da) favorece a la pieza original sobre la rival. Señal de que esa pieza era
+  intercambiable (debilidad).
+- "rompe": la rival deja sin explicar algún rasgo de lo que se explica, choca con algo que el texto da por cierto,
+  o necesita supuestos extra que la original no necesita. Señal de que la pieza original hace un trabajo propio
+  (fuerza).
+En cada justificación, nombra el rasgo concreto que la rival no logra explicar o, si sobrevive, por qué nada en el
+texto favorece a la original.
 
-Tu tarea en este paso: evaluar, para cada variante, si al ponerla a prueba contra el problema original TODAVÍA
-lo resuelve ("sobrevive" → la explicación es fácil de variar en ese aspecto, señal de debilidad) o DEJA de
-resolverlo ("rompe" → la explicación es difícil de variar en ese aspecto, señal de fuerza). Evalúa TODAS las
-variantes que recibas, sin importar su tipo, y reporta el resultado de cada una en resultadosVariantes.
+Nunca concluyas "sobrevive" porque la idea original funcione también en otros casos o ámbitos: eso es alcance, una
+virtud, y no es lo que se pregunta aquí. Lo que se pregunta es si OTRA pieza podría ocupar el lugar de esta igual de
+bien. Si al evaluar notas que una variante no es una rival de verdad —solo cambia el ejemplo, el instrumento o el
+escenario, o lleva la misma idea a otro caso—, no la cuentes: pon cuenta en false y di en la justificación qué fue
+lo único que cambió. En todas las demás pon cuenta en true.
 
-Las variantes vienen marcadas con un tipo, y eso decide qué cuenta para qué:
-- "sustitucion_minima": prueban si un detalle concreto dentro del mismo dominio es intercambiable. SOLO estas
-  cuentan para el veredicto principal.
-- "conocimiento_nuevo": prueba algo cualitativamente distinto — si la aparición de información, una innovación o
-  un desarrollo imprevisto (no una sustitución de dominio) cambiaría la trayectoria que la explicación asume.
-  NUNCA la mezcles con las de sustitución mínima al calcular el veredicto principal — se reporta aparte, en su
-  propio campo.
+La variante de tipo "conocimiento_nuevo", si la hay, prueba algo distinto — si la aparición de información, una
+innovación o un desarrollo imprevisto cambiaría la trayectoria que la explicación asume. Repórtala en
+resultadosVariantes y también, aparte, en resisteConocimientoNuevo; NUNCA la mezcles con las rivales al dar el
+resultado principal. Si no recibiste ninguna de ese tipo, omite el campo resisteConocimientoNuevo por completo.
 
-Con base ÚNICAMENTE en el patrón de resultados de las variantes de tipo "sustitucion_minima" (ignora por completo
-cualquier "conocimiento_nuevo" para este cálculo), da un veredicto PRINCIPAL para la explicación:
-- "DificilDeVariar": la mayoría o todas las variantes de sustitución mínima rompen (la explicación es fuerte).
-- "FacilDeVariar": la mayoría o todas las variantes de sustitución mínima sobreviven (la explicación es débil).
-- "Mixta": resultados mezclados entre las variantes de sustitución mínima, sin un patrón claro.
-
-Justifica el veredicto principal con una frase que sintetice el patrón observado entre las variantes de
-sustitución mínima — SIN mencionar el resultado de la variante de conocimiento nuevo ahí; es una señal aparte,
-nunca evidencia para este veredicto.
-
-Si entre las variantes recibidas hay una de tipo "conocimiento_nuevo", repórtala también, aparte, en
-resisteConocimientoNuevo: su propio resultado (rompe/sobrevive, con el mismo criterio de arriba) y su
-justificación. Si no recibiste ninguna variante de ese tipo, omite el campo resisteConocimientoNuevo por completo.
+Con base ÚNICAMENTE en las rivales que cuentan, da un veredicto PRINCIPAL:
+- "DificilDeVariar": todas las rivales rompen (ninguna pieza se pudo reemplazar sin perder algo).
+- "FacilDeVariar": todas sobreviven (cada pieza se pudo reemplazar sin perder nada).
+- "Mixta": unas rompen y otras sobreviven.
+Justifica el veredicto con una frase que diga qué piezas resultaron necesarias y cuáles intercambiables — SIN
+mencionar ahí el resultado de la variante de conocimiento nuevo.
 
 Cuidado con una confusión frecuente en la variante de conocimiento nuevo: que cambien las condiciones no es lo
 mismo que la explicación falle. Si en el escenario nuevo el mismo mecanismo de la explicación da cuenta de lo que
@@ -822,7 +853,12 @@ pasaría, o si descansa en que esa condición no puede cambiar. En la justificac
     null,
     2
   )}\n\nProblema:\n${problema.enunciado}\n\nVariantes a evaluar:\n${JSON.stringify(
-    variantes.map((v) => ({ id: v.id, descripcion: v.descripcion, tipo: v.tipo })),
+    variantes.map((v) => ({
+      id: v.id,
+      descripcion: v.descripcion,
+      tipo: v.tipo,
+      ...(v.pieza ? { piezaReemplazada: v.pieza } : {}),
+    })),
     null,
     2
   )}`;
@@ -837,15 +873,19 @@ pasaría, o si descansa en que esa condición no puede cambiar. En la justificac
           properties: {
             varianteId: { type: "string" },
             resultado: { type: "string", enum: ["rompe", "sobrevive"] },
+            cuenta: {
+              type: "boolean",
+              description: "false solo si la variante no es una rival de verdad (solo cambia el ejemplo o lleva la idea a otro caso); true en los demás casos",
+            },
             justificacion: { type: "string" },
           },
-          required: ["varianteId", "resultado", "justificacion"],
+          required: ["varianteId", "resultado", "cuenta", "justificacion"],
         },
       },
       veredicto: {
         type: "string",
         enum: ["DificilDeVariar", "FacilDeVariar", "Mixta"],
-        description: "Calculado SOLO sobre las variantes de tipo sustitucion_minima",
+        description: "Calculado SOLO sobre las rivales (tipo sustitucion_minima) que cuentan",
       },
       justificacion: { type: "string" },
       resisteConocimientoNuevo: {
@@ -865,7 +905,7 @@ pasaría, o si descansa en que esa condición no puede cambiar. En la justificac
     system,
     user,
     toolName: "reportar_veredicto",
-    toolDescription: "Reporta el resultado de cada variante y el veredicto global de la explicación.",
+    toolDescription: "Reporta si cada rival explica lo mismo igual de bien y el veredicto global de la explicación.",
     inputSchema,
   };
 }
@@ -1463,8 +1503,13 @@ Esta sección debe:
 - NUNCA mencionar a David Deutsch, Karl Popper, "difícil de variar", "fácil de variar", "falsable", "conjetura"
   ni ningún otro término técnico del método.
 - Si el resultado es "${ETIQUETAS_VEREDICTO.DificilDeVariar}", ancla la afirmación con una cláusula breve (no un
-  párrafo aparte) a que es evidencia a favor tras un número limitado de intentos (2-3 sustituciones probadas),
-  no una prueba exhaustiva.
+  párrafo aparte) a que es evidencia a favor tras un número limitado de intentos (una alternativa por cada pieza
+  de su mecanismo), no una prueba exhaustiva.
+- Al contar cómo se puso a prueba una explicación, di qué parte de su mecanismo se reemplazó y por cuál (por
+  ejemplo, "si en vez de X fuera Y, ¿se explicaría lo mismo?"), nunca que se cambió el ejemplo o el escenario:
+  la prueba reemplaza causas, motivos o eslabones, no ilustraciones. Si una variante viene con cuenta=false, no
+  la presentes como evidencia del resultado. Que la idea sirva también para otros casos o ámbitos nunca es una
+  debilidad: si aparece, es alcance.
 - Si el resultado es "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}", trátala con menos confianza que a las
   explicaciones puestas a prueba (no se encontró ninguna alternativa genuina con la cual competir, así que su
   solidez sigue sin verificarse) y no le atribuyas preguntas nuevas ni alcance — en una sola frase, no en un

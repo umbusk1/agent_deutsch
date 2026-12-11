@@ -8,6 +8,12 @@ import { findUser } from "@/lib/users";
 import { crearRespuestaSse } from "@/lib/sse-stream";
 import { asArray } from "@/lib/safe-array";
 import { step3IdentificarPrompt, step3VariantesPrompt, step4Prompt, mejoraNotaPrompt } from "@/lib/prompts";
+import {
+  limpiarVariantesAceptadas,
+  normalizarIdentificacion,
+  resolverVeredicto,
+  type VarianteAceptadaBruta,
+} from "@/lib/variantes";
 import { generarNotaMentorVerificada } from "@/lib/nota-mentor-validacion";
 import type {
   Explicacion,
@@ -156,32 +162,20 @@ export async function POST(
       };
 
       const identificacionPrompt = step3IdentificarPrompt(texto, explicacionParaPrueba, problema);
-      const identificacion = await callTool<IdentificacionVariante>(identificacionPrompt);
+      const identificacion = normalizarIdentificacion(await callTool<IdentificacionVariante>(identificacionPrompt));
 
       const variantesPrompt = step3VariantesPrompt(texto, explicacionParaPrueba, problema, identificacion);
       const resultVariantes = await callTool<{
         candidatosBrutos: string[];
-        variantesAceptadas: {
-          descripcion: string;
-          tipo?: "sustitucion_minima" | "conocimiento_nuevo";
-          elementoFijoVerificado?: string;
-        }[];
+        variantesAceptadas: VarianteAceptadaBruta[];
         variantesDescartadas: { descripcion: string; motivo: string }[];
       }>(variantesPrompt);
 
-      let contador = 0;
-      const variantes: VarianteAceptada[] = asArray(resultVariantes.variantesAceptadas)
-        .filter((v) => v.descripcion?.trim())
-        .map((v) => {
-          contador += 1;
-          return {
-            id: `V${contador}`,
-            explicacionId,
-            descripcion: v.descripcion.trim(),
-            tipo: v.tipo === "conocimiento_nuevo" ? ("conocimiento_nuevo" as const) : ("sustitucion_minima" as const),
-            elementoFijoVerificado: v.elementoFijoVerificado?.trim() ?? "",
-          };
-        });
+      // Mismo método por piezas que step3/route.ts: a lo sumo una rival por pieza.
+      const variantes: VarianteAceptada[] = limpiarVariantesAceptadas(
+        resultVariantes.variantesAceptadas,
+        identificacion
+      ).map((v, i) => ({ id: `V${i + 1}`, explicacionId, ...v }));
 
       let resultadosVariantes: ResultadoVariante[] = [];
       let veredicto: IntentoMejoraExplicacion["veredicto"];
@@ -194,17 +188,17 @@ export async function POST(
         justificacion =
           "Esta vez no se logró generar ninguna variante que compitiera genuinamente por resolver el mismo problema: cualquier cambio de detalles considerado terminaba resolviendo un problema distinto. Este intento no fue puesto a prueba.";
       } else {
-        const veredictoPrompt = step4Prompt(texto, explicacionParaPrueba, problema, variantes);
+        const veredictoPrompt = step4Prompt(texto, explicacionParaPrueba, problema, variantes, identificacion);
         const resultVeredicto = await callTool<{
-          resultadosVariantes: { varianteId: string; resultado: "rompe" | "sobrevive"; justificacion: string }[];
+          resultadosVariantes: ResultadoVariante[];
           veredicto: "DificilDeVariar" | "FacilDeVariar" | "Mixta";
           justificacion: string;
           resisteConocimientoNuevo?: { resultado: "rompe" | "sobrevive"; justificacion: string };
         }>(veredictoPrompt);
 
         resultadosVariantes = asArray(resultVeredicto.resultadosVariantes);
-        veredicto = resultVeredicto.veredicto;
-        justificacion = resultVeredicto.justificacion;
+        // Resultado calculado por piezas, igual que en step4/route.ts.
+        ({ veredicto, justificacion } = resolverVeredicto({ ...resultVeredicto, resultadosVariantes }, variantes));
         resisteConocimientoNuevo = resultVeredicto.resisteConocimientoNuevo ?? null;
       }
 

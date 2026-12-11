@@ -91,17 +91,17 @@ export const GLOSARIO = {
   variante: {
     termino: "Variante",
     explicacion:
-      "Una versión de la explicación en la que se cambia un solo detalle por otro, para ver si el detalle original de verdad hacía falta.",
+      "Una explicación rival: la misma, pero con una pieza de su mecanismo (la causa, el motivo o el eslabón que hace el trabajo) cambiada por otra, para ver si la pieza original de verdad hacía falta. Cambiar solo el ejemplo, o llevar la misma idea a otro caso, no cuenta como variante.",
     ejemplo: "¿Y si en vez de turistas fueran estudiantes los que ocupan los apartamentos?",
   },
   resultadoVariante: {
     termino: "El cambio la rompe o aguanta el cambio",
-    explicacion: "Qué pasa con la explicación cuando se le cambia un detalle.",
+    explicacion: "Qué pasa con la explicación cuando se le cambia una pieza del mecanismo.",
     puntos: [
-      "El cambio la rompe: con el detalle cambiado ya no explica el problema. El detalle original sí hacía falta.",
-      "Aguanta el cambio: con el detalle cambiado explica igual de bien. Ese detalle se podía cambiar sin perder nada.",
+      "El cambio la rompe: con la pieza cambiada ya no explica lo mismo tan bien. La pieza original sí hacía falta.",
+      "Aguanta el cambio: con la pieza cambiada explica igual de bien. Esa pieza se podía cambiar sin perder nada.",
     ],
-    ejemplo: "Si con «estudiantes» se explica igual de bien la subida, el detalle «turistas» no estaba haciendo falta.",
+    ejemplo: "Si con «estudiantes» se explica igual de bien la subida, la pieza «turistas» no estaba haciendo falta.",
   },
   algoNuevo: {
     termino: "Si surge algo nuevo",
@@ -111,11 +111,11 @@ export const GLOSARIO = {
   },
   resultado: {
     termino: "Resultado",
-    explicacion: "Qué tan bien resistió la explicación los cambios de detalle.",
+    explicacion: "Qué tan bien resistió la explicación cuando se cambió, una por una, cada pieza de su mecanismo.",
     puntos: [
       "Firme: ningún cambio funcionó igual de bien. Es una buena señal, no una prueba definitiva.",
-      "Frágil: al menos un cambio funcionó igual de bien, así que algún detalle sobra.",
-      "Parcialmente firme: algunos cambios la rompieron y otros no.",
+      "Frágil: todos los cambios funcionaron igual de bien, así que sus piezas eran intercambiables.",
+      "Parcialmente firme: algunas piezas no se pudieron cambiar y otras sí.",
       "Sin poner a prueba todavía: no se logró armar ningún cambio que compitiera de verdad. No es lo mismo que Firme.",
     ],
     ejemplo: "Firme: ni «estudiantes» ni «oficinas» explican la subida tan bien como «turistas».",
@@ -134,7 +134,7 @@ export const GLOSARIO = {
   alcance: {
     termino: "Alcance",
     explicacion:
-      "Hasta dónde llega una explicación: si sirve también para casos que el texto no menciona (amplio) o solo para este (limitado).",
+      "Hasta dónde llega una explicación: si sirve también para casos que el texto no menciona (amplio) o solo para este (limitado). Servir para muchos casos es una virtud, no una señal de fragilidad.",
     ejemplo: "Amplio: la misma idea explicaría la subida de alquileres en otras ciudades con mucho turismo.",
   },
   relacion: {
