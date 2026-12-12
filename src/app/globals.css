@@ -867,3 +867,53 @@ button:disabled {
     padding: 0.6rem 0.9rem;
   }
 }
+
+/* Reporte con formato: títulos y negritas de verdad, todo en un solo texto corrido (sin scroll interno). */
+.reporte {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.reporte p,
+.reporte ul,
+.reporte ol,
+.reporte blockquote {
+  margin: 0 0 0.75rem;
+}
+.reporte ul,
+.reporte ol {
+  padding-left: 1.25rem;
+}
+.reporte li {
+  margin-bottom: 0.35rem;
+}
+.reporte-titulo {
+  font-weight: 700;
+  margin: 1.4rem 0 0.5rem;
+  line-height: 1.3;
+}
+.reporte h3.reporte-titulo {
+  font-size: 1.15rem;
+}
+.reporte h4.reporte-titulo {
+  font-size: 1.05rem;
+}
+.reporte h5.reporte-titulo,
+.reporte h6.reporte-titulo {
+  font-size: 0.95rem;
+}
+.reporte > .reporte-titulo:first-child {
+  margin-top: 0.25rem;
+}
+.reporte blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+  color: var(--muted);
+}
+.reporte hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.25rem 0;
+}
+.reporte-dibujo {
+  margin: 0.5rem 0 1rem;
+}

@@ -6,7 +6,8 @@ import { useSetAppChrome } from "@/lib/appChrome";
 import { Loader } from "@/components/Loader";
 import { Ayuda } from "@/components/Ayuda";
 import { inicioDeFrase, limpiarCodigos, etiquetaAfirmacion } from "@/lib/codigos";
-import { MapaDependencias as VistaMapa, DibujoMapa } from "@/components/MapaDependencias";
+import { MapaDependencias as VistaMapa } from "@/components/MapaDependencias";
+import { ReporteMarkdown } from "@/components/ReporteMarkdown";
 import { mapaAMarkdown, sugerenciasAMarkdown } from "@/lib/mapa";
 import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
 import {
@@ -683,7 +684,7 @@ export default function Home() {
       // La sección del mapa se agrega en código, sin otra llamada a Claude, para que diga lo mismo que el dibujo.
       // Su lista "Cómo mejorar el texto" suma las sugerencias que el cierre agregó para hallazgos sin cubrir.
       const adicionales = data.sugerenciasAdicionales ?? [];
-      const seccionFinal = mapa ? mapaAMarkdown(mapa, adicionales) : sugerenciasAMarkdown(adicionales);
+      const seccionFinal = mapa ? mapaAMarkdown(mapa, adicionales, false) : sugerenciasAMarkdown(adicionales);
       const seccionMapa = seccionFinal ? `\n\n${seccionFinal}` : "";
       const reporteConEncabezado = `**${metaTitulo.trim()}**${metaLinea ? `\n${metaLinea}` : ""}\n\n${data.reporte}${seccionMapa}`;
       setPasajesPersuasivos(pasajesActivos);
@@ -1844,13 +1845,7 @@ export default function Home() {
               No se pudo guardar este análisis en la biblioteca compartida (puedes descargarlo igual abajo).
             </div>
           )}
-          <div className="report-preview">{reporte}</div>
-          {mapa && (
-            <div style={{ marginTop: "1rem" }}>
-              <h3>Dibujo del mapa de dependencias</h3>
-              <DibujoMapa mapa={mapa} />
-            </div>
-          )}
+          <ReporteMarkdown texto={reporte} mapa={mapa} />
           {consumoTotal && (
             <p className="quote" style={{ marginTop: "1rem" }}>
               Costo de este análisis: {describirConsumo(consumoTotal)} (estimado con precios de lista).

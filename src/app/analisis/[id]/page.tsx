@@ -3,7 +3,7 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AnalisisGuardado } from "@/lib/analisis";
-import { DibujoMapa } from "@/components/MapaDependencias";
+import { ReporteMarkdown } from "@/components/ReporteMarkdown";
 import { describirConsumo, sumarConsumos } from "@/lib/consumo";
 
 function download(filename: string, content: string) {
@@ -54,15 +54,7 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
             {[registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ") ||
               "Sin metadatos"}
           </p>
-          <div className="report-preview" style={{ maxHeight: "none" }}>
-            {registro.reporte}
-          </div>
-          {registro.mapa && (
-            <div style={{ marginTop: "1rem" }}>
-              <h3>Dibujo del mapa de dependencias</h3>
-              <DibujoMapa mapa={registro.mapa} />
-            </div>
-          )}
+          <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} />
           {registro.consumo && registro.consumo.pasos.length > 0 && (
             <p className="quote" style={{ marginTop: "1rem" }}>
               Costo de este análisis: {describirConsumo(sumarConsumos(registro.consumo.pasos))} (estimado con
