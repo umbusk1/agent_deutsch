@@ -1,9 +1,10 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AnalisisGuardado } from "@/lib/analisis";
 import { ReporteMarkdown } from "@/components/ReporteMarkdown";
+import { descargarReporteHtml } from "@/lib/descargaReporte";
 import { describirConsumo, sumarConsumos } from "@/lib/consumo";
 
 function download(filename: string, content: string) {
@@ -20,6 +21,7 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
   const { id } = use(params);
   const router = useRouter();
   const [registro, setRegistro] = useState<AnalisisGuardado | null>(null);
+  const reporteRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Solo el autor puede crear una versión nueva (el servidor lo vuelve a comprobar); acá solo se decide si se
   // muestra el botón.
@@ -54,7 +56,9 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
             {[registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ") ||
               "Sin metadatos"}
           </p>
-          <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} />
+          <div ref={reporteRef}>
+            <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} />
+          </div>
           {registro.consumo && registro.consumo.pasos.length > 0 && (
             <p className="quote" style={{ marginTop: "1rem" }}>
               Costo de este análisis: {describirConsumo(sumarConsumos(registro.consumo.pasos))} (estimado con
@@ -82,7 +86,15 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
                 )
               }
             >
-              Descargar reporte.md
+              Descargar solo texto (.md)
+            </button>
+            <button
+              className="primary"
+              onClick={() =>
+                descargarReporteHtml(reporteRef.current, registro.metaTitulo, `reporte-${registro.id}.html`)
+              }
+            >
+              Descargar reporte con mapa
             </button>
           </div>
         </div>

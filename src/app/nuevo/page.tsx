@@ -8,6 +8,7 @@ import { Ayuda } from "@/components/Ayuda";
 import { inicioDeFrase, limpiarCodigos, etiquetaAfirmacion } from "@/lib/codigos";
 import { MapaDependencias as VistaMapa } from "@/components/MapaDependencias";
 import { ReporteMarkdown } from "@/components/ReporteMarkdown";
+import { descargarReporteHtml } from "@/lib/descargaReporte";
 import { mapaAMarkdown, sugerenciasAMarkdown } from "@/lib/mapa";
 import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
 import {
@@ -293,6 +294,8 @@ export default function Home() {
 
   const [relaciones, setRelaciones] = useState<Relacion[]>([]);
   const [reporte, setReporte] = useState("");
+  // Envuelve el reporte en pantalla: la descarga con mapa copia de aquí el texto con formato y el dibujo.
+  const reporteRef = useRef<HTMLDivElement>(null);
   const [guardadoEstado, setGuardadoEstado] = useState<"guardando" | "ok" | "error" | null>(null);
 
   // Consumo de Claude de este análisis: cada paso corrido, incluidas las repeticiones (también se pagan). Se
@@ -1845,7 +1848,9 @@ export default function Home() {
               No se pudo guardar este análisis en la biblioteca compartida (puedes descargarlo igual abajo).
             </div>
           )}
-          <ReporteMarkdown texto={reporte} mapa={mapa} />
+          <div ref={reporteRef}>
+            <ReporteMarkdown texto={reporte} mapa={mapa} />
+          </div>
           {consumoTotal && (
             <p className="quote" style={{ marginTop: "1rem" }}>
               Costo de este análisis: {describirConsumo(consumoTotal)} (estimado con precios de lista).
@@ -1867,11 +1872,21 @@ export default function Home() {
             >
               Descargar tripletas.txt
             </button>
+            <button onClick={() => download(`reporte-${buildFilenameBase()}.md`, reporte)}>
+              Descargar solo texto (.md)
+            </button>
             <button
               className="primary"
-              onClick={() => download(`reporte-${buildFilenameBase()}.md`, reporte)}
+              onClick={() =>
+                descargarReporteHtml(
+                  reporteRef.current,
+                  metaTitulo.trim(),
+                  `reporte-${buildFilenameBase()}.html`,
+                  consumoTotal ? `Costo de este análisis: ${describirConsumo(consumoTotal)}` : ""
+                )
+              }
             >
-              Descargar reporte.md
+              Descargar reporte con mapa
             </button>
           </div>
         </div>
