@@ -37,6 +37,13 @@ export type Problema = {
   enunciado: string;
 };
 
+/** Pregunta que el Paso 1 consideró y descartó; solo llega cuando no aceptó ningún problema (Sprint 3: se muestra
+ * lo encontrado en vez de un rechazo seco, y el lector puede seguir con una de estas preguntas). */
+export type CandidatoProblema = {
+  enunciado: string;
+  motivo: string;
+};
+
 export type VarianteAceptada = {
   id: string;
   explicacionId: string;

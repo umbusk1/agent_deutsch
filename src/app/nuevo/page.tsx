@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useSetAppChrome } from "@/lib/appChrome";
 import { Loader } from "@/components/Loader";
@@ -34,6 +34,7 @@ import type {
   Alcance,
   IdentificacionExplicacion,
   MapaDependencias,
+  CandidatoProblema,
 } from "@/lib/types";
 
 const STEP_LABELS = ["Texto", "Problema", "Explicación", "Test", "Consecuencia", "Reporte"];
@@ -77,6 +78,84 @@ const MENSAJES_REPORTE = [
   "Ensamblando introducción y cierre...",
   "Guardando en la biblioteca...",
 ];
+
+// ---- Modo guiado / modo experto (Sprint 3) ----
+// Guiado: después de confirmar, los pasos corren solos uno tras otro y se ve una barra de avance con la explicación
+// de cada etapa; al final aparece el reporte. Experto: el recorrido de siempre, con una pausa para revisar y editar
+// después de cada paso. La elección se recuerda en este navegador.
+type Modo = "guiado" | "experto";
+const CLAVE_MODO = "agenteDeutsch.modo";
+let modoEnMemoria: Modo = "guiado";
+const oyentesModo = new Set<() => void>();
+function leerModo(): Modo {
+  try {
+    const guardado = window.localStorage.getItem(CLAVE_MODO);
+    if (guardado === "guiado" || guardado === "experto") return guardado;
+  } catch {
+    // Sin almacenamiento disponible (modo privado estricto): se usa lo elegido en esta visita.
+  }
+  return modoEnMemoria;
+}
+function guardarModo(modo: Modo) {
+  modoEnMemoria = modo;
+  try {
+    window.localStorage.setItem(CLAVE_MODO, modo);
+  } catch {
+    // Igual queda en memoria para esta visita.
+  }
+  oyentesModo.forEach((avisar) => avisar());
+}
+function suscribirModo(avisar: () => void) {
+  oyentesModo.add(avisar);
+  return () => {
+    oyentesModo.delete(avisar);
+  };
+}
+
+// Las seis etapas que corren solas en modo guiado, en el orden en que corren. Cada una dice en palabras simples qué
+// está haciendo el agente mientras se espera.
+type Fase = "problema" | "explicacion" | "test" | "resultados" | "consecuencia" | "reporte";
+const ETAPAS_GUIADAS: { fase: Fase; titulo: string; detalle: string }[] = [
+  {
+    fase: "problema",
+    titulo: "Buscar la pregunta",
+    detalle:
+      "Lee el texto completo y busca la pregunta que intenta responder: algo que no cuadra entre lo que se esperaría y lo que pasa, o dos ideas que no pueden ser ciertas a la vez.",
+  },
+  {
+    fase: "explicacion",
+    titulo: "Encontrar las explicaciones",
+    detalle:
+      "Para cada pregunta, busca si el texto da una respuesta de verdad, y la separa de lo que solo narra, describe u opina.",
+  },
+  {
+    fase: "test",
+    titulo: "Poner a prueba",
+    detalle:
+      "Arma explicaciones rivales cambiando una pieza a la vez (la causa, el motivo o el eslabón que hace el trabajo, no el ejemplo). Al mismo tiempo busca pasajes que presionan al lector y dibuja qué afirmación necesita a cuál.",
+  },
+  {
+    fase: "resultados",
+    titulo: "Ver qué resiste",
+    detalle:
+      "Compara cada explicación con sus rivales. Si ninguna rival funciona igual de bien, la explicación queda firme; si cualquiera sirve igual, queda frágil.",
+  },
+  {
+    fase: "consecuencia",
+    titulo: "Mirar las consecuencias",
+    detalle:
+      "Para las explicaciones que resistieron, busca qué preguntas nuevas abren y hasta dónde llega la idea. También mira si las explicaciones compiten entre sí o se complementan.",
+  },
+  {
+    fase: "reporte",
+    titulo: "Escribir el reporte",
+    detalle: "Redacta el reporte final en palabras sencillas y lo guarda en la Biblioteca.",
+  },
+];
+
+function plural(n: number, uno: string, varios: string): string {
+  return `${n} ${n === 1 ? uno : varios}`;
+}
 
 const ACCENT_MAP: Record<string, string> = {
   á: "a", é: "e", í: "i", ó: "o", ú: "u", ü: "u", ñ: "n",
@@ -122,9 +201,23 @@ export default function Home() {
   const [guardadoId, setGuardadoId] = useState<string | null>(null);
   const [guardadoVersionNumero, setGuardadoVersionNumero] = useState<number | null>(null);
 
-  // Compuerta de rechazo temprano: si el Paso 1 no encuentra ningún problema genuino, el pipeline
-  // se detiene aquí (no hay reporte ni datos que guardar) y se ofrece un camino de apelación.
+  // Sin pregunta clara: si el Paso 1 no acepta ningún problema genuino, el análisis se detiene ahí, pero ya no
+  // como un rechazo seco (Sprint 3): se muestra lo que el agente sí encontró (las preguntas que consideró y por qué
+  // las descartó), y se puede seguir con una de ellas o con una pregunta propia, o apelar.
   const [rejected, setRejected] = useState(false);
+  const [candidatos, setCandidatos] = useState<CandidatoProblema[]>([]);
+  const [preguntaElegida, setPreguntaElegida] = useState<number | "propia" | null>(null);
+  const [preguntaPropia, setPreguntaPropia] = useState("");
+
+  const modo = useSyncExternalStore<Modo>(suscribirModo, leerModo, () => "guiado");
+  // Qué etapa falló por última vez, para ofrecer reintentar solo esa (lo ya hecho se conserva).
+  const [faseFallida, setFaseFallida] = useState<Fase | null>(null);
+  // Resultados ya recibidos de las llamadas que corren en paralelo (Test y Consecuencia): si una falla y la otra
+  // no, el reintento solo repite la que falló. Se usan únicamente al reintentar; una corrida normal pide todo de nuevo.
+  const resultadosPreviosRef = useRef<Map<string, unknown>>(new Map());
+  // Modo guiado: la última posición (paso + fase de Test) desde la que se lanzó sola la etapa siguiente, para no
+  // lanzarla dos veces.
+  const ultimaAutoRef = useRef<string | null>(null);
   const [apelacionTexto, setApelacionTexto] = useState("");
   const [apelacionEnviando, setApelacionEnviando] = useState(false);
   const [apelacionEnviada, setApelacionEnviada] = useState(false);
@@ -288,15 +381,71 @@ export default function Home() {
     setter(next);
   }
 
-  async function runStep1() {
-    if (!texto.trim()) return;
+  // Al empezar cualquier etapa: limpia el error anterior y la marca de etapa fallida.
+  function comenzarFase() {
     setLoading(true);
     setError(null);
-    // Un Paso 1 nuevo es un análisis nuevo: el conteo de consumo empieza de cero.
+    setFaseFallida(null);
+    ultimaAutoRef.current = null;
+  }
+
+  function fallarFase(fase: Fase, e: unknown) {
+    setError(e instanceof Error ? e.message : "Error inesperado.");
+    setFaseFallida(fase);
+  }
+
+  // Llama a la ruta o, si es un reintento y esa misma llamada (mismos datos) ya había salido bien, reusa su
+  // resultado. Toda llamada que sale bien queda guardada para un posible reintento.
+  async function conPrevio<T>(clave: string, reintento: boolean, llamar: () => Promise<T>): Promise<T> {
+    const previos = resultadosPreviosRef.current;
+    if (reintento && previos.has(clave)) return previos.get(clave) as T;
+    const resultado = await llamar();
+    previos.set(clave, resultado);
+    return resultado;
+  }
+
+  // Espera a que terminen todas las llamadas en paralelo (así las que salen bien quedan guardadas aunque otra
+  // falle) y recién entonces informa el primer error, si lo hubo.
+  async function todas<T extends readonly unknown[]>(promesas: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
+    const resultados = await Promise.allSettled(promesas);
+    const fallo = resultados.find((r) => r.status === "rejected");
+    if (fallo && fallo.status === "rejected") throw fallo.reason;
+    return resultados.map((r) => (r as PromiseFulfilledResult<unknown>).value) as unknown as T;
+  }
+
+  // Deja todo listo para seguir desde estos problemas: invalida lo que dependía de una corrida anterior.
+  function seguirDesdeProblemas(nuevos: Problema[]) {
+    setProblemas(nuevos);
+    setProblemasExcluidos(new Set());
+    setExplicaciones([]);
+    setDescartadas([]);
+    setExcluidas(new Set());
+    setMapa(null);
+    setMapaError(null);
+    setPasajesPersuasivos([]);
+    setPasajesExcluidos(new Set());
+    setVariantesAceptadas([]);
+    setVariantesDescartadas([]);
+    setVeredictos([]);
+    setVeredictosCalculados(false);
+    setProblemasNuevos([]);
+    setAlcances([]);
+    setRelaciones([]);
+    setReporte("");
+    setStep(1);
+    setFurthestStep(1);
+  }
+
+  async function runStep1() {
+    if (!texto.trim()) return;
+    comenzarFase();
+    // Un Paso 1 nuevo es un análisis nuevo: el conteo de consumo empieza de cero, y no hay resultados previos que
+    // reusar.
     consumosRef.current = [];
     setConsumoTotal(null);
+    resultadosPreviosRef.current = new Map();
     try {
-      const data = await callApiStream<{ problemas: Problema[] }>(
+      const data = await callApiStream<{ problemas: Problema[]; candidatos?: CandidatoProblema[] }>(
         "/api/step1",
         versionDeId ? { texto, versionDeId } : { texto }
       );
@@ -311,32 +460,15 @@ export default function Home() {
       }
 
       if (data.problemas.length === 0) {
+        setCandidatos(data.candidatos ?? []);
+        setPreguntaElegida(data.candidatos && data.candidatos.length > 0 ? 0 : "propia");
         setRejected(true);
         return;
       }
 
-      setProblemas(data.problemas);
-      setProblemasExcluidos(new Set());
-      // Invalida todo lo que dependía de una corrida anterior.
-      setExplicaciones([]);
-      setDescartadas([]);
-      setExcluidas(new Set());
-      setMapa(null);
-      setMapaError(null);
-      setPasajesPersuasivos([]);
-      setPasajesExcluidos(new Set());
-      setVariantesAceptadas([]);
-      setVariantesDescartadas([]);
-      setVeredictos([]);
-      setVeredictosCalculados(false);
-      setProblemasNuevos([]);
-      setAlcances([]);
-      setRelaciones([]);
-      setReporte("");
-      setStep(1);
-      setFurthestStep(1);
+      seguirDesdeProblemas(data.problemas);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error inesperado.");
+      fallarFase("problema", e);
     } finally {
       setLoading(false);
     }
@@ -356,10 +488,26 @@ export default function Home() {
     }
   }
 
+  // "Seguir de todos modos": el lector elige una de las preguntas que el agente consideró, o escribe la suya, y el
+  // análisis sigue desde ahí como si el Paso 1 la hubiera encontrado. No gasta otro análisis del cupo.
+  const preguntaParaSeguir =
+    preguntaElegida === "propia"
+      ? preguntaPropia.trim()
+      : preguntaElegida !== null
+      ? candidatos[preguntaElegida]?.enunciado ?? ""
+      : "";
+
+  function seguirConPregunta() {
+    if (!preguntaParaSeguir) return;
+    setRejected(false);
+    setError(null);
+    setFaseFallida(null);
+    seguirDesdeProblemas([{ id: "PR1", tipo: "maestro", enunciado: preguntaParaSeguir }]);
+  }
+
   async function runStep2() {
     const problemasActivos = problemas.filter((p) => !problemasExcluidos.has(p.id));
-    setLoading(true);
-    setError(null);
+    comenzarFase();
     try {
       const data = await callApiStream<{ explicaciones: Explicacion[]; descartadas: Descartada[] }>(
         "/api/step2",
@@ -384,7 +532,7 @@ export default function Home() {
       setStep(2);
       setFurthestStep(2);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error inesperado.");
+      fallarFase("explicacion", e);
     } finally {
       setLoading(false);
     }
@@ -394,26 +542,32 @@ export default function Home() {
   // activas) y Variantes (sí depende de las explicaciones activas) no dependen una de la otra —
   // corren en paralelo. El motor sigue haciendo las mismas dos llamadas de siempre; lo que cambia es
   // que el usuario ve una sola pantalla ("Test") en vez de dos.
-  async function runTest() {
+  async function runTest(reintento = false) {
     const explicacionesActivas = explicaciones.filter((e) => !excluidas.has(e.id));
-    setLoading(true);
-    setError(null);
+    if (explicacionesActivas.length === 0) return; // sin explicaciones no hay nada que poner a prueba (ver pantalla 2)
+    comenzarFase();
     try {
       // El mapa corre en paralelo con los otros dos, pero su error se atrapa aparte: un mapa que falla no
       // debe impedir ver la persuasión ni las variantes.
-      const mapaPromesa = callApiStream<{ mapa: MapaDependencias }>("/api/mapa", { texto }).then(
+      const mapaPromesa = conPrevio(`mapa|${texto}`, reintento, () =>
+        callApiStream<{ mapa: MapaDependencias }>("/api/mapa", { texto })
+      ).then(
         (d) => ({ mapa: d.mapa, error: null as string | null }),
         (e: unknown) => ({ mapa: null, error: e instanceof Error ? e.message : "Error inesperado." })
       );
-      const [pasajesData, variantesData, mapaData] = await Promise.all([
-        callApiStream<{ pasajesPersuasivos: PasajePersuasivo[]; pasajesDescartados?: number }>("/api/step1b", { texto }),
-        callApiStream<{
-          variantesAceptadas: VarianteAceptada[];
-          variantesDescartadas: VarianteDescartada[];
-          identificaciones: IdentificacionExplicacion[];
-        }>("/api/step3", { texto, explicaciones: explicacionesActivas, problemas }),
+      const [pasajesData, variantesData, mapaData] = await todas([
+        conPrevio(`step1b|${texto}`, reintento, () =>
+          callApiStream<{ pasajesPersuasivos: PasajePersuasivo[]; pasajesDescartados?: number }>("/api/step1b", { texto })
+        ),
+        conPrevio(`step3|${JSON.stringify({ texto, explicacionesActivas, problemas })}`, reintento, () =>
+          callApiStream<{
+            variantesAceptadas: VarianteAceptada[];
+            variantesDescartadas: VarianteDescartada[];
+            identificaciones: IdentificacionExplicacion[];
+          }>("/api/step3", { texto, explicaciones: explicacionesActivas, problemas })
+        ),
         mapaPromesa,
-      ]);
+      ] as const);
       setMapa(mapaData.mapa);
       setMapaError(mapaData.error);
       setExplicaciones(explicacionesActivas);
@@ -433,7 +587,7 @@ export default function Home() {
       setStep(3);
       setFurthestStep(3);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error inesperado.");
+      fallarFase("test", e);
     } finally {
       setLoading(false);
     }
@@ -444,8 +598,7 @@ export default function Home() {
   // aplican, de forma cosmética, al armar el reporte final).
   async function runVeredictos() {
     const activas = variantesAceptadas.filter((v) => !variantesExcluidas.has(v.id));
-    setLoading(true);
-    setError(null);
+    comenzarFase();
     try {
       const data = await callApiStream<{ veredictos: Veredicto[] }>("/api/step4", {
         texto,
@@ -462,7 +615,7 @@ export default function Home() {
       setRelaciones([]);
       setReporte("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error inesperado.");
+      fallarFase("resultados", e);
     } finally {
       setLoading(false);
     }
@@ -470,19 +623,22 @@ export default function Home() {
 
   // Entrada a "Consecuencia": Preguntas nuevas/Alcance y Relaciones no se necesitan entre sí (Relaciones
   // solo usa explicaciones y problemas), así que corren en paralelo, igual que Persuasión+Variantes.
-  async function runConsecuencia() {
-    setLoading(true);
-    setError(null);
+  async function runConsecuencia(reintento = false) {
+    comenzarFase();
     try {
-      const [nuevosData, relacionesData] = await Promise.all([
-        callApiStream<{ problemasNuevos: ProblemaNuevo[]; alcances: Alcance[] }>("/api/step5", {
-          texto,
-          explicaciones,
-          problemas,
-          veredictos,
-        }),
-        callApiStream<{ relaciones: Relacion[] }>("/api/step6", { explicaciones, problemas }),
-      ]);
+      const [nuevosData, relacionesData] = await todas([
+        conPrevio(`step5|${JSON.stringify({ texto, explicaciones, problemas, veredictos })}`, reintento, () =>
+          callApiStream<{ problemasNuevos: ProblemaNuevo[]; alcances: Alcance[] }>("/api/step5", {
+            texto,
+            explicaciones,
+            problemas,
+            veredictos,
+          })
+        ),
+        conPrevio(`step6|${JSON.stringify({ explicaciones, problemas })}`, reintento, () =>
+          callApiStream<{ relaciones: Relacion[] }>("/api/step6", { explicaciones, problemas })
+        ),
+      ] as const);
       setProblemasNuevos(nuevosData.problemasNuevos);
       setProblemasNuevosExcluidos(new Set());
       setAlcances(nuevosData.alcances);
@@ -491,7 +647,7 @@ export default function Home() {
       setStep(4);
       setFurthestStep(4);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error inesperado.");
+      fallarFase("consecuencia", e);
     } finally {
       setLoading(false);
     }
@@ -500,8 +656,7 @@ export default function Home() {
   async function runStep7() {
     const pasajesActivos = pasajesPersuasivos.filter((p) => !pasajesExcluidos.has(p.id));
     const problemasNuevosActivos = problemasNuevos.filter((p) => !problemasNuevosExcluidos.has(p.id));
-    setLoading(true);
-    setError(null);
+    comenzarFase();
     try {
       const data = await callApiStream<{
         reporte: string;
@@ -569,7 +724,7 @@ export default function Home() {
         setGuardadoEstado("error");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Error inesperado.");
+      fallarFase("reporte", e);
     } finally {
       setLoading(false);
     }
@@ -681,22 +836,100 @@ export default function Home() {
   }, [problemas, explicaciones, variantesAceptadas, pasajesPersuasivos, problemasNuevos, mapa]);
   const sinCodigos = (texto: string) => limpiarCodigos(texto, nombres);
 
+  const explicacionesActivasCount = explicaciones.filter((e) => !excluidas.has(e.id)).length;
+  // El texto plantea preguntas, pero no da ninguna explicación que se pueda poner a prueba (o se excluyeron
+  // todas): se señala en la pantalla 2 en vez de seguir hacia un error.
+  const sinExplicaciones = step === 2 && explicacionesActivasCount === 0;
+
+  // Modo guiado en marcha: se está en la etapa más avanzada (no revisando una anterior), el análisis ya empezó y
+  // todavía no hay reporte. En ese estado se muestra la pantalla de avance en vez de las de revisión.
+  const guiadoActivo =
+    modo === "guiado" &&
+    !rejected &&
+    !sinExplicaciones &&
+    step < 5 &&
+    step === furthestStep &&
+    (furthestStep >= 1 || (step === 0 && loading));
+
+  // Índice (0-5) de la etapa que está corriendo o por correr, según en qué paso se está.
+  const etapaActual = step === 0 ? 0 : step === 1 ? 1 : step === 2 ? 2 : step === 3 ? (veredictosCalculados ? 4 : 3) : step === 4 ? 5 : 6;
+
+  const correrFase: Record<Fase, (reintento?: boolean) => void> = {
+    problema: () => runStep1(),
+    explicacion: () => runStep2(),
+    test: (reintento) => runTest(reintento),
+    resultados: () => runVeredictos(),
+    consecuencia: (reintento) => runConsecuencia(reintento),
+    reporte: () => runStep7(),
+  };
+
+  function reintentar() {
+    if (faseFallida) correrFase[faseFallida](true);
+  }
+
+  // Modo guiado: cuando una etapa termina bien, lanza sola la siguiente. Se lanza fuera del render (setTimeout) y
+  // una sola vez por posición; si una etapa falla, se detiene hasta que se reintente.
+  useEffect(() => {
+    if (!guiadoActivo || loading || error || step === 0) return;
+    const posicion = `${step}-${veredictosCalculados}`;
+    if (ultimaAutoRef.current === posicion) return;
+    const fase = ETAPAS_GUIADAS[etapaActual]?.fase;
+    if (!fase) return;
+    ultimaAutoRef.current = posicion;
+    setTimeout(() => correrFase[fase](false), 0);
+  });
+
+  // Hay trabajo en curso desde que arranca el Paso 1 hasta que aparece el reporte: cerrar la pestaña o salir de la
+  // página lo pierde, así que se avisa antes.
+  // (Un texto sin explicaciones termina en la pantalla 2: ahí ya no hay nada en curso que perder.)
+  const textoSinExplicaciones = furthestStep === 2 && explicaciones.length === 0 && !loading;
+  const trabajoEnCurso = !rejected && !textoSinExplicaciones && reporte === "" && (loading || furthestStep >= 1);
+  useEffect(() => {
+    if (!trabajoEnCurso) return;
+    function avisar(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      // Algunos navegadores todavía piden esto para mostrar el aviso.
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [trabajoEnCurso]);
+
+  const mensajesProcesando =
+    step === 0
+      ? MENSAJES_PROBLEMA
+      : step === 1
+      ? MENSAJES_EXPLICACION
+      : step === 2
+      ? MENSAJES_TEST_VARIANTES
+      : step === 3 && !veredictosCalculados
+      ? MENSAJES_TEST_VEREDICTOS
+      : step === 3
+      ? MENSAJES_CONSECUENCIA
+      : MENSAJES_REPORTE;
+
   useSetAppChrome(
-    { steps: STEP_LABELS, activeIndex: step, furthestIndex: furthestStep, loading, onStepClick: (i) => { setError(null); setStep(i); } },
+    {
+      steps: STEP_LABELS,
+      activeIndex: step,
+      furthestIndex: furthestStep,
+      loading: loading || (guiadoActivo && !error),
+      onStepClick: (i) => {
+        setError(null);
+        setFaseFallida(null);
+        setStep(i);
+      },
+    },
     rejected
       ? null
+      : guiadoActivo
+      ? loading
+        ? { mode: "procesando", messages: mensajesProcesando }
+        : null
       : loading
-      ? step === 0
-        ? { mode: "procesando", messages: MENSAJES_PROBLEMA }
-        : step === 1
-        ? { mode: "procesando", messages: MENSAJES_EXPLICACION }
-        : step === 2
-        ? { mode: "procesando", messages: MENSAJES_TEST_VARIANTES }
-        : step === 3 && veredictosCalculados
-        ? { mode: "procesando", messages: MENSAJES_CONSECUENCIA }
-        : step === 4
-        ? { mode: "procesando", messages: MENSAJES_REPORTE }
-        : null // step 3 antes de veredictosCalculados: ese loading queda inline, ver más abajo
+      ? step === 3 && !veredictosCalculados
+        ? null // step 3 antes de veredictosCalculados: ese loading queda inline, ver más abajo
+        : { mode: "procesando", messages: mensajesProcesando }
       : step === 0
       ? {
           mode: "esperando",
@@ -708,32 +941,129 @@ export default function Home() {
             (versionDeId ? texto.trim() === versionTextoBase.trim() : quota?.remaining === 0),
         }
       : step === 1
-      ? { mode: "esperando", label: "Continuar", onClick: runStep2 }
+      ? { mode: "esperando", label: "Continuar", onClick: () => runStep2() }
       : step === 2
-      ? { mode: "esperando", label: "Continuar", onClick: runTest }
+      ? { mode: "esperando", label: "Continuar", onClick: () => runTest(), disabled: explicacionesActivasCount === 0 }
       : step === 3 && veredictosCalculados
-      ? { mode: "esperando", label: "Continuar", onClick: runConsecuencia }
+      ? { mode: "esperando", label: "Continuar", onClick: () => runConsecuencia() }
       : step === 4
-      ? { mode: "esperando", label: "Generar reporte final", onClick: runStep7 }
-      : null
+      ? { mode: "esperando", label: "Generar reporte final", onClick: () => runStep7() }
+      : null,
+    trabajoEnCurso
+  );
+
+  // Interruptor entre los dos modos. Cambiar a experto en plena marcha deja terminar la etapa en curso y se detiene
+  // ahí para revisar; cambiar a guiado desde una pantalla de revisión sigue solo desde ese punto.
+  const interruptorModo = (
+    <div className="modo-interruptor">
+      <span className="modo-botones" role="group" aria-label="Modo de análisis">
+        <button type="button" aria-pressed={modo === "guiado"} onClick={() => guardarModo("guiado")}>
+          Guiado
+        </button>
+        <button type="button" aria-pressed={modo === "experto"} onClick={() => guardarModo("experto")}>
+          Experto
+        </button>
+      </span>
+      <span className="modo-descripcion">
+        {modo === "guiado"
+          ? "El agente hace todos los pasos solo y te muestra el avance. Al final ves el reporte, y puedes volver a mirar cada paso."
+          : "Al terminar cada paso, el agente se detiene para que revises, corrijas o excluyas lo que no te interese antes de seguir."}
+      </span>
+    </div>
+  );
+
+  const avisoReintento = error && faseFallida && (
+    <div className="error-banner">
+      <p style={{ marginBottom: "0.6rem" }}>{error}</p>
+      <p style={{ marginBottom: "0.6rem" }}>
+        Lo que ya estaba hecho se conserva: puedes reintentar solo este paso, sin empezar el análisis de nuevo.
+      </p>
+      <div className="actions" style={{ marginTop: 0, justifyContent: "flex-start" }}>
+        <button className="primary" disabled={loading} onClick={reintentar}>
+          Reintentar este paso
+        </button>
+      </div>
+    </div>
   );
 
   if (rejected) {
     return (
       <div className="container">
         <div className="card">
-          <h2>Este texto no parece tener material para analizar</h2>
+          <h2>Este texto no tiene una pregunta clara para analizar</h2>
           <p>
-            Este texto no parece plantear ningún conflicto o pregunta abierta que el Agente Deutsch
-            pueda examinar — no encontramos una tensión entre lo que se espera y lo que se observa, ni
-            dos ideas que no puedan ser ambas ciertas. Sin un problema así, no hay ninguna explicación
-            que poner a prueba.
+            El agente no encontró en el texto una pregunta que intente responder: algo que no cuadre entre lo que se
+            esperaría y lo que pasa, o dos ideas que no puedan ser ciertas a la vez. Sin una pregunta así, no hay
+            explicaciones que poner a prueba. Eso no quiere decir que el texto esté mal: puede ser una narración, una
+            descripción o una opinión sin un &ldquo;por qué&rdquo; detrás.
           </p>
+
+          {candidatos.length > 0 && (
+            <>
+              <h3>Lo que el agente sí encontró</h3>
+              <p className="loading" style={{ marginBottom: "0.75rem" }}>
+                Estas son las preguntas que consideró y por qué no las tomó como la pregunta del texto. Si crees que
+                una sí lo es, elígela y sigue con ella.
+              </p>
+            </>
+          )}
+          {candidatos.map((c, i) => (
+            <label className="item checkbox-row" key={i} style={{ alignItems: "flex-start", color: "inherit" }}>
+              <input
+                type="radio"
+                name="pregunta"
+                checked={preguntaElegida === i}
+                onChange={() => setPreguntaElegida(i)}
+                style={{ marginTop: "0.3rem" }}
+              />
+              <span>
+                <span style={{ display: "block" }}>{c.enunciado}</span>
+                {c.motivo && (
+                  <span className="loading" style={{ display: "block", fontSize: "0.85rem" }}>
+                    Por qué no la tomó: {c.motivo}
+                  </span>
+                )}
+              </span>
+            </label>
+          ))}
+          <label className="item checkbox-row" style={{ alignItems: "flex-start", color: "inherit" }}>
+            <input
+              type="radio"
+              name="pregunta"
+              checked={preguntaElegida === "propia"}
+              onChange={() => setPreguntaElegida("propia")}
+              style={{ marginTop: "0.3rem" }}
+            />
+            <span style={{ flex: 1 }}>
+              <span style={{ display: "block" }}>Escribir la pregunta yo</span>
+              {preguntaElegida === "propia" && (
+                <textarea
+                  value={preguntaPropia}
+                  onChange={(e) => setPreguntaPropia(e.target.value)}
+                  placeholder="ej. ¿Por qué subieron tanto los alquileres si los sueldos casi no subieron?"
+                  style={{ marginTop: "0.4rem" }}
+                />
+              )}
+            </span>
+          </label>
+          <div className="actions">
+            <button onClick={() => window.location.reload()}>Analizar otro texto</button>
+            <button className="primary" disabled={!preguntaParaSeguir} onClick={seguirConPregunta}>
+              Seguir con esta pregunta
+            </button>
+          </div>
+          <p className="loading" style={{ marginTop: "0.5rem" }}>
+            Seguir no gasta otro análisis de tu cupo: el agente busca las explicaciones que el texto da para esa
+            pregunta y continúa como siempre.
+          </p>
+
+          <h3 style={{ marginTop: "1.5rem" }}>¿Crees que el agente se equivocó?</h3>
           {!apelacionEnviada ? (
             <>
-              <div className="item-label" style={{ marginTop: "1rem" }}>
-                <span>¿Por qué crees que sí hay material analizable aquí?</span>
-              </div>
+              <p className="loading" style={{ marginBottom: "0.5rem" }}>
+                Puedes apelar: cuéntanos qué pregunta crees que el texto sí plantea. Si la apelación se acepta, se te
+                devuelve el análisis que se usó.
+              </p>
               <textarea
                 value={apelacionTexto}
                 onChange={(e) => setApelacionTexto(e.target.value)}
@@ -741,29 +1071,100 @@ export default function Home() {
               />
               {apelacionError && <div className="error-banner">{apelacionError}</div>}
               <div className="actions">
-                <button onClick={() => window.location.reload()}>Analizar otro texto</button>
-                <button
-                  className="primary"
-                  disabled={apelacionEnviando || !apelacionTexto.trim()}
-                  onClick={enviarApelacion}
-                >
-                  {apelacionEnviando ? "Enviando..." : "Apelar este rechazo"}
+                <button disabled={apelacionEnviando || !apelacionTexto.trim()} onClick={enviarApelacion}>
+                  {apelacionEnviando ? "Enviando..." : "Enviar apelación"}
                 </button>
               </div>
             </>
           ) : (
-            <>
-              <p style={{ marginTop: "1rem" }}>
-                Tu apelación fue enviada. Si se acepta, se te avisará por correo y se te restaurará el
-                uso consumido.
-              </p>
-              <div className="actions">
-                <button className="primary" onClick={() => window.location.reload()}>
-                  Analizar otro texto
-                </button>
-              </div>
-            </>
+            <p>
+              Tu apelación fue enviada. Si se acepta, se te avisará por correo y se te devolverá el análisis que se
+              usó.
+            </p>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  // Modo guiado en marcha: una sola pantalla con la barra de avance y la explicación de cada etapa.
+  if (guiadoActivo) {
+    const hechas = Math.min(etapaActual, ETAPAS_GUIADAS.length);
+    const porcentaje = Math.round(((hechas + (error ? 0 : 0.5)) / ETAPAS_GUIADAS.length) * 100);
+    const maestro = problemas.find((p) => p.tipo === "maestro") ?? problemas[0];
+    const cuenta = (clave: Veredicto["veredicto"]) => veredictos.filter((v) => v.veredicto === clave).length;
+    const resumenResultados = (["DificilDeVariar", "Mixta", "FacilDeVariar", "SinSustitutoGenuino"] as const)
+      .filter((clave) => cuenta(clave) > 0)
+      .map((clave) => `${cuenta(clave)} ${ETIQUETAS_VEREDICTO[clave].toLowerCase()}`)
+      .join(", ");
+    const lograda: Record<Fase, string> = {
+      problema: maestro
+        ? `${plural(problemas.length, "pregunta encontrada", "preguntas encontradas")}. La central: “${maestro.enunciado}”`
+        : "",
+      explicacion: `${plural(explicaciones.length, "explicación", "explicaciones")} para poner a prueba${
+        descartadas.length > 0 ? `; ${plural(descartadas.length, "pasaje quedó aparte", "pasajes quedaron aparte")} porque no explica` : ""
+      }.`,
+      test: `${plural(variantesAceptadas.length, "explicación rival armada", "explicaciones rivales armadas")} y ${plural(
+        pasajesPersuasivos.length,
+        "pasaje que presiona al lector",
+        "pasajes que presionan al lector"
+      )}.`,
+      resultados: resumenResultados ? `Resultados: ${resumenResultados}.` : "",
+      consecuencia: `${plural(problemasNuevos.length, "pregunta nueva", "preguntas nuevas")} y ${plural(
+        relaciones.length,
+        "relación",
+        "relaciones"
+      )} entre explicaciones.`,
+      reporte: "",
+    };
+
+    return (
+      <div className="container">
+        {interruptorModo}
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>{metaTitulo.trim() || "Análisis en curso"}</h2>
+          <p className="loading" style={{ marginBottom: "0.25rem" }}>
+            {error
+              ? `Se detuvo en la etapa ${Math.min(etapaActual + 1, ETAPAS_GUIADAS.length)} de ${ETAPAS_GUIADAS.length}.`
+              : `Etapa ${Math.min(etapaActual + 1, ETAPAS_GUIADAS.length)} de ${ETAPAS_GUIADAS.length}. Puede tardar varios minutos; deja esta pestaña abierta mientras tanto.`}
+          </p>
+          <div
+            className="avance-barra"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={porcentaje}
+            aria-label="Avance del análisis"
+          >
+            <div className="avance-barra-relleno" style={{ width: `${porcentaje}%` }} />
+          </div>
+
+          {avisoReintento}
+
+          <ol className="avance-etapas">
+            {ETAPAS_GUIADAS.map((etapa, i) => {
+              const estado = i < etapaActual ? "hecha" : i === etapaActual ? "actual" : "pendiente";
+              return (
+                <li key={etapa.fase} className={`avance-etapa avance-etapa-${estado}`}>
+                  <span className="avance-marca" aria-hidden="true">
+                    {estado === "hecha" ? "✓" : i + 1}
+                  </span>
+                  <span>
+                    <span className="avance-etapa-titulo">{etapa.titulo}</span>
+                    {estado === "actual" && <span className="avance-etapa-detalle">{etapa.detalle}</span>}
+                    {estado === "hecha" && lograda[etapa.fase] && (
+                      <span className="avance-etapa-detalle">{sinCodigos(lograda[etapa.fase])}</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+
+          <p className="loading" style={{ marginTop: "0.5rem", marginBottom: 0 }}>
+            ¿Prefieres revisar lo que encontró antes de seguir? Cambia a <strong>Experto</strong> arriba: el agente
+            termina la etapa en curso y se detiene ahí.
+          </p>
         </div>
       </div>
     );
@@ -771,7 +1172,8 @@ export default function Home() {
 
   return (
     <div className="container">
-      {error && <div className="error-banner">{error}</div>}
+      {(step === 0 || (step < 5 && step === furthestStep && !loading)) && interruptorModo}
+      {avisoReintento || (error && <div className="error-banner">{error}</div>)}
 
       {step === 0 && (
         <div className="card">
@@ -941,6 +1343,28 @@ export default function Home() {
             Explicaciones candidatas
             <Ayuda clave="explicacion" />
           </h2>
+          {explicaciones.length === 0 ? (
+            <div className="warning-note">
+              <p style={{ marginBottom: "0.5rem" }}>
+                El texto plantea {problemas.length === 1 ? "una pregunta" : "preguntas"}, pero no da ninguna explicación
+                que se pueda poner a prueba: no ofrece un &ldquo;por qué&rdquo; con piezas que se puedan cambiar.
+                {descartadas.length > 0 && " Abajo está lo que parecía explicación y por qué quedó aparte."}
+              </p>
+              <p style={{ marginBottom: "0.5rem" }}>
+                Eso ya es un hallazgo sobre el texto: deja su pregunta sin responder. Sin explicaciones, el agente no
+                puede seguir con la prueba ni armar el reporte.
+              </p>
+              <div className="actions" style={{ marginTop: 0, justifyContent: "flex-start" }}>
+                <button onClick={() => window.location.reload()}>Analizar otro texto</button>
+              </div>
+            </div>
+          ) : (
+            explicacionesActivasCount === 0 && (
+              <p className="warning-note">
+                Excluiste todas las explicaciones. Deja al menos una activa para poder seguir con la prueba.
+              </p>
+            )
+          )}
           {explicaciones.map((e) => {
             const problema = problemas.find((p) => p.id === e.problemaId);
             return (

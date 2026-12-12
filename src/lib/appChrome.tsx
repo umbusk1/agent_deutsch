@@ -15,13 +15,17 @@ export type FooterChrome =
   | { mode: "esperando"; label: string; onClick: () => void; disabled?: boolean }
   | null;
 
-type ChromeState = { pipeline: PipelineChrome; footer: FooterChrome };
+// trabajoEnCurso: hay un análisis a medias en /nuevo. El encabezado lo usa para avisar antes de salir de la
+// página por uno de sus enlaces (el aviso del navegador al cerrar la pestaña lo pone la propia página).
+type ChromeState = { pipeline: PipelineChrome; footer: FooterChrome; trabajoEnCurso: boolean };
 
-const ChromeContext = createContext<ChromeState>({ pipeline: null, footer: null });
+const VACIO: ChromeState = { pipeline: null, footer: null, trabajoEnCurso: false };
+
+const ChromeContext = createContext<ChromeState>(VACIO);
 const ChromeSetterContext = createContext<(state: ChromeState) => void>(() => {});
 
 export function AppChromeProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<ChromeState>({ pipeline: null, footer: null });
+  const [state, setState] = useState<ChromeState>(VACIO);
   return (
     <ChromeSetterContext.Provider value={setState}>
       <ChromeContext.Provider value={state}>{children}</ChromeContext.Provider>
@@ -40,13 +44,13 @@ export function useAppChrome(): ChromeState {
  * riesgo de un array de dependencias incompleto dada la cantidad de estado del flujo que los alimenta.
  * Limpia a null al desmontar, para que otras páginas no hereden el chrome de la última visitada.
  */
-export function useSetAppChrome(pipeline: PipelineChrome, footer: FooterChrome) {
+export function useSetAppChrome(pipeline: PipelineChrome, footer: FooterChrome, trabajoEnCurso = false) {
   const setState = useContext(ChromeSetterContext);
   useEffect(() => {
-    setState({ pipeline, footer });
+    setState({ pipeline, footer, trabajoEnCurso });
   });
   useEffect(() => {
-    return () => setState({ pipeline: null, footer: null });
+    return () => setState(VACIO);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
