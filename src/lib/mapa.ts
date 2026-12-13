@@ -262,7 +262,13 @@ export function rotuloSugerencia(sobre: string | undefined, nombres: Record<stri
 
 // adicionales: sugerencias que el cierre del reporte agrega para hallazgos de las otras secciones que el mapa no
 // cubre (ver step7EnsamblajePrompt). Se suman a la misma lista "Cómo mejorar el texto".
-export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: string; sugerencia: string }[] = []): string {
+// conAfirmaciones: la lista de afirmaciones solo va en la versión que lee el cierre del reporte (para entender
+// "afirmación 4"). En el reporte que ve el usuario sobra: el dibujo ya muestra cada afirmación con su número.
+export function mapaAMarkdown(
+  mapa: MapaDependencias,
+  adicionales: { sobre: string; sugerencia: string }[] = [],
+  conAfirmaciones = true
+): string {
   // En el reporte las afirmaciones se nombran "Afirmación 4", no "A4" (ver lib/codigos.ts).
   const nombres = Object.fromEntries(mapa.afirmaciones.map((a) => [a.id, etiquetaAfirmacion(a.id).toLowerCase()]));
   const limpiar = (t: string) => limpiarCodigos(t, nombres);
@@ -282,8 +288,8 @@ export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: stri
   }
   l.push(`**Lo que quiere explicar${mapa.queSeExplica.inferido ? " (lectura del Agente, el texto no lo dice)" : ""}:** ${limpiar(mapa.queSeExplica.enunciado)}`, "");
 
-  l.push("**Afirmaciones**", "");
-  for (const a of mapa.afirmaciones) {
+  if (conAfirmaciones) l.push("**Afirmaciones**", "");
+  for (const a of conAfirmaciones ? mapa.afirmaciones : []) {
     const apoyo =
       a.necesita.length > 0
         ? ` (necesita ${a.necesita.length === 1 ? "la afirmación" : "las afirmaciones"} ${lista(a.necesita)})`
@@ -292,7 +298,7 @@ export function mapaAMarkdown(mapa: MapaDependencias, adicionales: { sobre: stri
     const riesgo = a.id === mapa.riesgo.afirmacionId ? " (dice cómo ponerlo a prueba)" : "";
     l.push(`- ${etiquetaAfirmacion(a.id)}: ${limpiar(a.enunciado)}${apoyo}${llega}${riesgo}`);
   }
-  l.push("");
+  if (conAfirmaciones) l.push("");
 
   const hayRevision =
     mapa.detallesSueltos.length + mapa.saltos.length + mapa.flechasFlojas.length + mapa.alcance.length > 0 ||

@@ -12,7 +12,7 @@ import {
 } from "@/lib/usage";
 import { resolverVersionNueva } from "@/lib/versiones";
 import { crearRespuestaSse } from "@/lib/sse-stream";
-import type { Problema } from "@/lib/types";
+import type { Problema, CandidatoProblema } from "@/lib/types";
 
 // 150s (subido de 90, 2026-09-30): el peor caso estructural ya era mayor que 90s antes de este cambio —
 // callFreeform (razonamiento, sin reintento) 40s + callTool (estructura, con hasta un reintento por marcador
@@ -102,6 +102,7 @@ export async function POST(request: Request) {
       const estructuraPrompt = problemaEstructuraPrompt(razonamiento);
       const result = await callTool<{
         problemas: { tipo: "maestro" | "local"; enunciado: string }[];
+        candidatos?: { enunciado: string; motivo: string }[];
       }>({ ...estructuraPrompt, effort: "medium", strict: true, timeoutMs: 40_000 });
 
       // A lo sumo un problema maestro: si el modelo devolvió más de uno, el primero se queda como
@@ -130,7 +131,17 @@ export async function POST(request: Request) {
         }
       }
 
-      enviar({ problemas, razonamiento });
+      // Sin problema aceptado: se mandan las preguntas que el razonamiento consideró, para mostrarlas y dejar
+      // seguir con una de ellas (señalar en vez de rechazar). Con problemas aceptados no hacen falta.
+      const candidatos: CandidatoProblema[] =
+        problemas.length > 0
+          ? []
+          : asArray(result.candidatos)
+              .filter((c) => typeof c?.enunciado === "string" && c.enunciado.trim())
+              .map((c) => ({ enunciado: c.enunciado.trim(), motivo: typeof c.motivo === "string" ? c.motivo.trim() : "" }))
+              .slice(0, 5);
+
+      enviar({ problemas, razonamiento, candidatos });
     } catch (error) {
       // Si esta llamada fue la que desbloqueó el texto para Mejora y falló antes de dar ningún resultado, se
       // devuelve el cupo (mismo criterio que la ruta de evaluar de Mejora).

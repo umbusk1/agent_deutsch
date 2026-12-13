@@ -180,6 +180,11 @@ o conflictos genuinos. Tu única tarea es EXTRAER y estructurar los problemas qu
 vuelvas a juzgar si son genuinos, no agregues problemas que el razonamiento no aceptó explícitamente, y no omitas
 ninguno de los que sí aceptó. Busca la sección "PROBLEMAS ACEPTADOS:" al final del razonamiento y transcribe cada
 línea a la estructura pedida. Si esa sección dice "(ninguno)", devuelve una lista vacía.
+
+Solo cuando no hay ningún problema aceptado, llena además "candidatos": las preguntas o tensiones concretas que el
+razonamiento consideró y terminó descartando, tal como las nombró, cada una con el motivo por el que no calificó,
+dicho en una frase sencilla y sin tecnicismos (a lo sumo cinco). Esto sirve para mostrarle al lector lo que sí se
+encontró en el texto en vez de un rechazo seco. Si hay al menos un problema aceptado, "candidatos" va vacío.
 `.trim();
 
   const user = `Razonamiento ya completo:\n\n${razonamiento}`;
@@ -206,8 +211,22 @@ línea a la estructura pedida. Si esa sección dice "(ninguno)", devuelve una li
           additionalProperties: false,
         },
       },
+      candidatos: {
+        type: "array",
+        description:
+          "Solo si no hay problemas aceptados: preguntas o tensiones que el razonamiento consideró y descartó. Si hay problemas aceptados, lista vacía.",
+        items: {
+          type: "object",
+          properties: {
+            enunciado: { type: "string", description: "La pregunta o tensión candidata, formulada como pregunta" },
+            motivo: { type: "string", description: "Por qué no calificó, en una frase sencilla" },
+          },
+          required: ["enunciado", "motivo"],
+          additionalProperties: false,
+        },
+      },
     },
-    required: ["problemas"],
+    required: ["problemas", "candidatos"],
     additionalProperties: false,
   };
 
