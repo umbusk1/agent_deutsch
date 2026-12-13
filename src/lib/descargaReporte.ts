@@ -27,6 +27,8 @@ h5.reporte-titulo, h6.reporte-titulo { font-size: 1rem; }
 .reporte-dibujo { margin: 0.5rem 0 1rem; break-inside: avoid; }
 .reporte-dibujo svg { max-width: 100% !important; height: auto; }
 .loading { color: var(--muted); }
+h2 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+.quote { color: var(--muted); font-style: italic; }
 .pie { margin-top: 2rem; color: var(--muted); font-size: 0.85rem; }
 @media print { main { padding: 0; } }
 `;

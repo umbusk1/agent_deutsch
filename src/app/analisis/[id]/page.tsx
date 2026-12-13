@@ -51,13 +51,15 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
 
       {registro && (
         <div className="card">
-          <h2>{registro.metaTitulo || "(sin título)"}</h2>
-          <p className="quote" style={{ marginBottom: "1rem" }}>
-            {[registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ") ||
-              "Sin metadatos"}
-          </p>
+          {/* El título y los datos van dentro de lo que se descarga con mapa; el reporte guardado los repite al
+              inicio, así que ReporteMarkdown los salta. */}
           <div ref={reporteRef}>
-            <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} />
+            <h2>{registro.metaTitulo || "(sin título)"}</h2>
+            <p className="quote" style={{ marginBottom: "1rem" }}>
+              {[registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ") ||
+                "Sin metadatos"}
+            </p>
+            <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} titulo={registro.metaTitulo ?? ""} />
           </div>
           {registro.consumo && registro.consumo.pasos.length > 0 && (
             <p className="quote" style={{ marginTop: "1rem" }}>

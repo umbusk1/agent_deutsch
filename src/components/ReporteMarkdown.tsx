@@ -74,8 +74,28 @@ function sinMarcas(texto: string): string {
   return texto.replace(/\*\*|__/g, "").replace(/:\s*$/, "").trim().toLowerCase();
 }
 
-export function ReporteMarkdown({ texto, mapa }: { texto: string; mapa?: MapaDependencias | null }) {
-  const bloques = partirEnBloques(texto);
+// titulo: si la página ya muestra el título y los datos del texto arriba, se pasa aquí para no repetirlos: el
+// reporte guardado empieza con ese mismo encabezado ("**Título**" y la línea de autor · medio · fecha).
+export function ReporteMarkdown({
+  texto,
+  mapa,
+  titulo,
+}: {
+  texto: string;
+  mapa?: MapaDependencias | null;
+  titulo?: string;
+}) {
+  // El reporte guardado empieza con "**Título**" y una línea de autor · medio · fecha. Si la página ya los
+  // muestra arriba, se quita ese encabezado. Un análisis sin título deja "****": esa línea nunca se muestra.
+  let cuerpo = texto.replace(/\r\n?/g, "\n");
+  const primeraLinea = cuerpo.split("\n", 1)[0].trim();
+  if (titulo !== undefined && primeraLinea === `**${titulo.trim()}**`) {
+    const fin = cuerpo.indexOf("\n\n");
+    cuerpo = fin >= 0 ? cuerpo.slice(fin + 2) : "";
+  } else if (primeraLinea === "****") {
+    cuerpo = cuerpo.slice(cuerpo.indexOf("\n") + 1 || cuerpo.length);
+  }
+  const bloques = partirEnBloques(cuerpo);
 
   // Dónde va el dibujo del mapa: debajo de "Lo que quiere explicar" de la sección del mapa; si no está, debajo
   // del título de la sección; si tampoco, al final.
