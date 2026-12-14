@@ -408,6 +408,24 @@ export default function Home() {
     return resultado;
   }
 
+  // Mapa de dependencias (dic 2026): se pide apenas hay problemas, mientras el lector los revisa, porque el paso
+  // de explicaciones se ancla a sus afirmaciones (ver explicacionPrompt). Se guarda la promesa por texto: el paso
+  // de explicaciones y la entrada a "Test" usan el mismo mapa, sin pagarlo dos veces. Si falla, se olvida, para
+  // que un reintento lo vuelva a pedir; el análisis sigue sin él.
+  const mapaPedidoRef = useRef<{ texto: string; promesa: Promise<{ mapa: MapaDependencias | null; error: string | null }> } | null>(null);
+  function pedirMapa(textoMapa: string) {
+    if (mapaPedidoRef.current?.texto === textoMapa) return mapaPedidoRef.current.promesa;
+    const promesa = callApiStream<{ mapa: MapaDependencias }>("/api/mapa", { texto: textoMapa }).then(
+      (d) => ({ mapa: d.mapa, error: null as string | null }),
+      (e: unknown) => {
+        if (mapaPedidoRef.current?.promesa === promesa) mapaPedidoRef.current = null;
+        return { mapa: null, error: e instanceof Error ? e.message : "Error inesperado." };
+      }
+    );
+    mapaPedidoRef.current = { texto: textoMapa, promesa };
+    return promesa;
+  }
+
   // Espera a que terminen todas las llamadas en paralelo (así las que salen bien quedan guardadas aunque otra
   // falle) y recién entonces informa el primer error, si lo hubo.
   async function todas<T extends readonly unknown[]>(promesas: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
@@ -419,6 +437,8 @@ export default function Home() {
 
   // Deja todo listo para seguir desde estos problemas: invalida lo que dependía de una corrida anterior.
   function seguirDesdeProblemas(nuevos: Problema[]) {
+    // El mapa no depende de los problemas, solo del texto: se pide ya (o se reusa si es el mismo texto).
+    void pedirMapa(texto);
     setProblemas(nuevos);
     setProblemasExcluidos(new Set());
     setExplicaciones([]);
@@ -513,16 +533,19 @@ export default function Home() {
     const problemasActivos = problemas.filter((p) => !problemasExcluidos.has(p.id));
     comenzarFase();
     try {
+      // Las explicaciones se anclan al mapa; si el mapa falló, se buscan sin él, como antes.
+      const mapaData = await pedirMapa(texto);
+      const afirmaciones = mapaData.mapa?.afirmaciones.map((a) => ({ id: a.id, enunciado: a.enunciado, necesita: a.necesita }));
       const data = await callApiStream<{ explicaciones: Explicacion[]; descartadas: Descartada[] }>(
         "/api/step2",
-        { texto, problemas: problemasActivos }
+        afirmaciones?.length ? { texto, problemas: problemasActivos, afirmaciones } : { texto, problemas: problemasActivos }
       );
       setProblemas(problemasActivos);
       setExplicaciones(data.explicaciones);
       setDescartadas(data.descartadas);
       setExcluidas(new Set());
-      setMapa(null);
-      setMapaError(null);
+      setMapa(mapaData.mapa);
+      setMapaError(mapaData.error);
       setPasajesPersuasivos([]);
       setPasajesExcluidos(new Set());
       setVariantesAceptadas([]);
@@ -553,12 +576,8 @@ export default function Home() {
     try {
       // El mapa corre en paralelo con los otros dos, pero su error se atrapa aparte: un mapa que falla no
       // debe impedir ver la persuasión ni las variantes.
-      const mapaPromesa = conPrevio(`mapa|${texto}`, reintento, () =>
-        callApiStream<{ mapa: MapaDependencias }>("/api/mapa", { texto })
-      ).then(
-        (d) => ({ mapa: d.mapa, error: null as string | null }),
-        (e: unknown) => ({ mapa: null, error: e instanceof Error ? e.message : "Error inesperado." })
-      );
+      // El mismo mapa que usó el paso de explicaciones (si falló, pedirMapa lo vuelve a intentar).
+      const mapaPromesa = pedirMapa(texto);
       const [pasajesData, variantesData, mapaData] = await todas([
         conPrevio(`step1b|${texto}`, reintento, () =>
           callApiStream<{ pasajesPersuasivos: PasajePersuasivo[]; pasajesDescartados?: number }>("/api/step1b", { texto })
@@ -822,6 +841,7 @@ export default function Home() {
       for (const s of mapa.saltos) lines.push(`${s.afirmacionId} --le_falta--> ${s.piezaFaltante}`);
       for (const f of mapa.flechasFlojas) lines.push(`${f.desde} --flecha_floja--> ${f.hacia}`);
       for (const e of mapa.eslabones ?? []) lines.push(`${e.desde} --eslabon_${e.tipo}--> ${e.hacia}`);
+      for (const ex of explicaciones) for (const a of ex.apoyos ?? []) lines.push(`${ex.id} --se_apoya_en--> ${a}`);
       const debil = eslabonMasDebil(mapa);
       if (debil) {
         lines.push(

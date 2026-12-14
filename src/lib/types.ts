@@ -23,11 +23,15 @@ export type Explicacion = {
     presente: boolean;
     justificacion: string | null;
   };
+  /** Afirmaciones del mapa de dependencias (A1, A2...) en que se apoya esta explicación. Las explicaciones se
+   * anclan al mapa (dic 2026) para que la lista salga igual de una corrida a otra; los análisis viejos no lo
+   * traen, y si el mapa falla tampoco. */
+  apoyos?: string[];
 };
 
 export type Descartada = {
   cita: string;
-  tipo: "narracion" | "descripcion" | "juicio_normativo" | "distincion_conceptual";
+  tipo: "narracion" | "descripcion" | "juicio_normativo" | "distincion_conceptual" | "de_un_tercero";
   motivo: string;
 };
 

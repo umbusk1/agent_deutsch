@@ -239,7 +239,10 @@ encontró en el texto en vez de un rechazo seco. Si hay al menos un problema ace
   };
 }
 
-export function explicacionPrompt(texto: string, problemas: Problema[]) {
+/** Afirmación del mapa de dependencias, tal como la recibe el paso de explicaciones para anclarse a ella. */
+export type AfirmacionAncla = { id: string; enunciado: string; necesita: string[] };
+
+export function explicacionPrompt(texto: string, problemas: Problema[], afirmaciones: AfirmacionAncla[] = []) {
   const maestro = problemas.find((p) => p.tipo === "maestro");
 
   const chequeoDePuente = maestro
@@ -255,6 +258,22 @@ está argumentado.`
 puente.laguna=false con justificación "No hay problema maestro identificado en este texto" en todas las
 explicaciones.`;
 
+  // Anclaje al mapa (dic 2026): en el banco de pruebas, la lista de explicaciones cambiaba de una corrida a
+  // otra mientras el mapa de dependencias salía casi igual. Con el mapa a la vista, cada explicación dice en
+  // qué afirmaciones se apoya y el recorrido sigue el orden del mapa, así la lista depende menos del azar.
+  const anclaje = afirmaciones.length
+    ? `ANCLAJE AL MAPA: se te entregan las afirmaciones del mapa de dependencias de este mismo texto (con su id
+y las afirmaciones que cada una necesita). Úsalo como guía de recorrido:
+- Recorre las afirmaciones en orden. Una explicación es una cadena del mapa que responde "por qué" a uno de los
+  problemas: para cada candidata, pon en "apoyos" los ids de TODAS las afirmaciones del mapa en que se apoya
+  (al menos una), en el orden del mapa.
+- Dos candidatas que se apoyan en las mismas afirmaciones y responden al mismo problema son UNA sola
+  explicación: no la partas en dos ni la repitas con otras palabras.
+- Si el texto ofrece una explicación que el mapa no recogió, inclúyela igual con "apoyos" vacío.
+- El mapa es una guía, no una prueba: una afirmación del mapa que solo narra o describe sigue sin ser una
+  explicación.`
+    : `No se entrega mapa de dependencias para este texto: deja "apoyos" vacío en todas las candidatas.`;
+
   const system = `
 ${REGLA_JERGA}
 
@@ -265,6 +284,13 @@ Ahora, y solo ahora, busca si el texto ofrece una EXPLICACIÓN genuina (un inten
 o "qué mecanismo produce X") para cada uno de los problemas ya formulados que se te entregan. No inventes una
 explicación para un problema si el texto no la ofrece — que un problema quede sin ninguna explicación candidata es
 un hallazgo legítimo de este paso, no un error: repórtalo simplemente sin candidatas asociadas a ese problema.
+
+SOLO LAS DEL AUTOR: cuenta únicamente las explicaciones que el autor del texto ofrece como suyas. Si el texto
+reproduce la explicación de otra persona o institución (un ministro, un organismo, un estudio, un rival) para
+informarla o para discutirla, sin hacerla suya, no es una candidata: ponla en descartadas con tipo
+"de_un_tercero" y di de quién es. Si el autor la adopta y la defiende con sus palabras, sí cuenta.
+
+${anclaje}
 
 Distingue las explicaciones de:
 - narración/descripción: relatar qué pasó o cómo son las cosas, sin proponer una causa o mecanismo.
@@ -322,7 +348,7 @@ cuál es la afirmación estructural y cuál el juicio de valor que se le pegó s
 puramente estructural, o si la parte evaluativa sí está argumentada con sus propias razones (no solo asumida),
 marca premisaValorOculta.presente=false con justificacion en null.
 
-Para cada afirmación descartada por ser narración, descripción, juicio normativo puro o distinción conceptual, cita el fragmento y explica
+Para cada afirmación descartada por ser narración, descripción, juicio normativo puro, distinción conceptual o explicación de un tercero, cita el fragmento y explica
 brevemente por qué no cuenta como explicación.
 
 Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
@@ -332,7 +358,11 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
     problemas.map((p) => ({ id: p.id, tipo: p.tipo, enunciado: p.enunciado })),
     null,
     2
-  )}`;
+  )}${
+    afirmaciones.length
+      ? `\n\nMapa de dependencias de este texto (afirmaciones en orden):\n${JSON.stringify(afirmaciones, null, 2)}`
+      : ""
+  }`;
 
   const inputSchema: Schema = {
     type: "object",
@@ -343,6 +373,11 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
           type: "object",
           properties: {
             problemaId: { type: "string", description: "El id del problema (de la lista entregada) que esta explicación responde" },
+            apoyos: {
+              type: "array",
+              items: { type: "string" },
+              description: "Ids de las afirmaciones del mapa (A1, A2...) en que se apoya esta explicación, en el orden del mapa; vacío si no hay mapa",
+            },
             cita: { type: "string", description: "Fragmento textual citado del artículo" },
             mecanismoGeneral: {
               type: "string",
@@ -383,7 +418,7 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
               required: ["presente", "justificacion"],
             },
           },
-          required: ["problemaId", "cita", "mecanismoGeneral", "resumen", "puente", "imagenCentral", "premisaValorOculta"],
+          required: ["problemaId", "apoyos", "cita", "mecanismoGeneral", "resumen", "puente", "imagenCentral", "premisaValorOculta"],
         },
       },
       descartadas: {
@@ -392,7 +427,7 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
           type: "object",
           properties: {
             cita: { type: "string" },
-            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual"] },
+            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual", "de_un_tercero"] },
             motivo: { type: "string" },
           },
           required: ["cita", "tipo", "motivo"],

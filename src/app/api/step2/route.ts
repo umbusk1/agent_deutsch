@@ -1,5 +1,5 @@
 import { callTool } from "@/lib/anthropic";
-import { explicacionPrompt } from "@/lib/prompts";
+import { explicacionPrompt, type AfirmacionAncla } from "@/lib/prompts";
 import { asArray } from "@/lib/safe-array";
 import { crearRespuestaSse } from "@/lib/sse-stream";
 import type { Explicacion, Descartada, Problema } from "@/lib/types";
@@ -21,7 +21,12 @@ export const maxDuration = 220;
 // crearRespuestaSse rompe callApiStream del cliente con un error engañoso).
 export async function POST(request: Request) {
   return crearRespuestaSse(request, "step2", async (enviar) => {
-    const { texto, problemas } = (await request.json()) as { texto: string; problemas: Problema[] };
+    const { texto, problemas, afirmaciones } = (await request.json()) as {
+      texto: string;
+      problemas: Problema[];
+      /** Afirmaciones del mapa de dependencias, si ya está listo (ver anclaje en explicacionPrompt). */
+      afirmaciones?: AfirmacionAncla[];
+    };
     if (!texto || !texto.trim()) {
       enviar({ error: "Falta el texto a analizar." });
       return;
@@ -31,10 +36,14 @@ export async function POST(request: Request) {
       return;
     }
 
-    const prompt = explicacionPrompt(texto, problemas);
+    const anclas = Array.isArray(afirmaciones)
+      ? afirmaciones.filter((a) => typeof a?.id === "string" && typeof a?.enunciado === "string")
+      : [];
+    const prompt = explicacionPrompt(texto, problemas, anclas);
     const result = await callTool<{
       candidatas: {
         problemaId: string;
+        apoyos?: string[];
         cita: string;
         resumen: string;
         mecanismoGeneral: string;
@@ -45,7 +54,12 @@ export async function POST(request: Request) {
       descartadas: Descartada[];
     }>({ ...prompt, effort: "medium", timeoutMs: 90_000 });
 
-    const explicaciones: Explicacion[] = asArray(result.candidatas)
+    // Anclaje al mapa: solo ids que existen, en el orden del mapa, sin repetir. Después, el orden de la lista
+    // sigue al mapa (primero la que se apoya en la afirmación más temprana) y dos candidatas con los mismos apoyos
+    // para el mismo problema cuentan como una sola. Así la numeración E1, E2... depende del mapa y no del orden
+    // en que el modelo las escribió. Sin mapa, todo queda como antes.
+    const ordenMapa = new Map(anclas.map((a, i) => [a.id, i]));
+    const candidatas = asArray(result.candidatas)
       .filter(
         (c) =>
           c.cita?.trim() &&
@@ -54,8 +68,33 @@ export async function POST(request: Request) {
           problemas.some((p) => p.id === c.problemaId)
       )
       .map((c, i) => ({
+        c,
+        i,
+        apoyos: [...new Set(asArray(c.apoyos).filter((id) => ordenMapa.has(id)))].sort(
+          (a, b) => ordenMapa.get(a)! - ordenMapa.get(b)!
+        ),
+      }));
+    const vistas = new Set<string>();
+    const ancladas = (anclas.length ? [...candidatas].sort((x, y) => primerApoyo(x.apoyos) - primerApoyo(y.apoyos) || x.i - y.i) : candidatas)
+      .filter(({ c, apoyos }) => {
+        if (apoyos.length === 0) return true;
+        const clave = `${c.problemaId}|${apoyos.join(",")}`;
+        if (vistas.has(clave)) {
+          console.error(`[step2] candidata repetida descartada (mismo problema y mismos apoyos: ${clave}).`);
+          return false;
+        }
+        vistas.add(clave);
+        return true;
+      });
+    function primerApoyo(apoyos: string[]): number {
+      return apoyos.length ? ordenMapa.get(apoyos[0])! : Number.MAX_SAFE_INTEGER;
+    }
+
+    const explicaciones: Explicacion[] = ancladas
+      .map(({ c, apoyos }, i) => ({
         id: `E${i + 1}`,
         problemaId: c.problemaId,
+        ...(anclas.length ? { apoyos } : {}),
         cita: c.cita.trim(),
         resumen: c.resumen.trim(),
         mecanismoGeneral: c.mecanismoGeneral.trim(),
