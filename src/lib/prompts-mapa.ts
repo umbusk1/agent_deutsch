@@ -12,7 +12,8 @@ type Schema = Anthropic.Tool["input_schema"];
 //   - verifica cada cita contra el texto;
 //   - limpia las flechas (ids inexistentes, autorreferencias, ciclos);
 //   - calcula los detalles sueltos a partir de las flechas (el modelo solo aporta la razón en prosa);
-//   - descarta flechas flojas que no correspondan a una flecha del mapa.
+//   - descarta flechas flojas y eslabones que no correspondan a una flecha del mapa;
+//   - elige el eslabón más débil con una regla fija (eslabonMasDebil), para que no dependa del modelo.
 export function mapaDependenciasPrompt(texto: string) {
   const system = `
 Vas a dibujar el mapa de dependencias de un texto, para mostrar qué partes del texto están amarradas entre sí
@@ -46,6 +47,19 @@ SIGUE ESTOS PASOS EN ORDEN
      una frase, como la diría el autor.
    - Flechas flojas: flechas que pusiste en el paso 3, pero donde la primera pieza podría cambiarse por otra y la
      segunda seguiría igual. Da un ejemplo concreto del cambio. Solo puede ser floja una flecha que existe.
+   - Eslabones: TODAS las flechas que pusiste en el paso 3, una por una, cada una con su tipo:
+       · "explicada": el texto dice por qué la primera afirmación lleva a la segunda (un mecanismo, una razón,
+         una consecuencia lógica).
+       · "solo_datos": el texto une las dos solo con una cifra, un porcentaje, una comparación entre grupos,
+         países o épocas, una encuesta, un conteo de cuántos hacen algo, un historial ("siempre ha funcionado",
+         "nunca ha fallado") o la falta de pruebas de lo contrario ("nadie ha demostrado que X, así que X no
+         pasa"), sin decir por qué esos datos valen para este caso. Un dato que acompaña a un mecanismo que el
+         texto sí explica no hace "solo_datos": ahí el dato ilustra o mide, y la flecha es "explicada".
+       · "sin_razon": el texto da el paso sin ninguna razón ni dato. No la marques como explicada para
+         completarla: si hace falta una pieza para que se sostenga, repórtala también en saltos.
+     En "razon", una frase que diga qué une las dos afirmaciones (el mecanismo, o el dato). En "comoProbarla",
+     una frase con una observación concreta que mostraría que ese eslabón falla. Describe la observación, no
+     digas solo "habría que estudiarlo".
    - Alcance: consecuencias que la cadena explica sin haberlas buscado, si las hay. Si no hay, deja la lista
      vacía; no las inventes.
    - Riesgo: si el texto dice qué lo desmentiría o cómo podría ponerse a prueba. Si lo dice, presente=true, una
@@ -56,7 +70,8 @@ SIGUE ESTOS PASOS EN ORDEN
 5. SUGERENCIAS. Para cada problema que señalaste, una sugerencia concreta para mejorar el texto, en una o dos
    frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere, con
    una de estas formas exactas: "A4" (una afirmación), "salto antes de A6", "flecha A2-A3" (una flecha floja),
-   "detalle suelto A3", "riesgo" o "alcance". El programa las convierte en frases para el lector.
+   "eslabon A2-A3" (un eslabón de solo datos o sin razón), "detalle suelto A3", "riesgo" o "alcance". Los eslabones
+   explicados no llevan sugerencia. El programa las convierte en frases para el lector.
 
 CÓMO ESCRIBIR
 
@@ -144,6 +159,21 @@ ${REGLA_IDIOMA}
           additionalProperties: false,
         },
       },
+      eslabones: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            desde: { type: "string", description: "Id de la afirmación necesitada" },
+            hacia: { type: "string", description: "Id de la afirmación que la necesita" },
+            tipo: { type: "string", enum: ["explicada", "solo_datos", "sin_razon"] },
+            razon: { type: "string", description: "Qué une las dos afirmaciones: el mecanismo o el dato" },
+            comoProbarla: { type: "string", description: "Una observación concreta que mostraría que este eslabón falla" },
+          },
+          required: ["desde", "hacia", "tipo", "razon", "comoProbarla"],
+          additionalProperties: false,
+        },
+      },
       alcance: { type: "array", items: { type: "string" } },
       riesgo: {
         type: "object",
@@ -176,6 +206,7 @@ ${REGLA_IDIOMA}
       "detallesSueltos",
       "saltos",
       "flechasFlojas",
+      "eslabones",
       "alcance",
       "riesgo",
       "sugerencias",
@@ -188,7 +219,7 @@ ${REGLA_IDIOMA}
     user,
     toolName: "reportar_mapa_dependencias",
     toolDescription:
-      "Reporta el mapa de dependencias del texto: lo que quiere explicar, sus afirmaciones, qué afirmación necesita a cuál, y la revisión (detalles sueltos, saltos, flechas flojas, alcance, riesgo) con sugerencias para mejorar el texto.",
+      "Reporta el mapa de dependencias del texto: lo que quiere explicar, sus afirmaciones, qué afirmación necesita a cuál, y la revisión (detalles sueltos, saltos, flechas flojas, el tipo de cada eslabón, alcance, riesgo) con sugerencias para mejorar el texto.",
     inputSchema,
   };
 }

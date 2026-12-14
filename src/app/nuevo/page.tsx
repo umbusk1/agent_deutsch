@@ -9,7 +9,7 @@ import { inicioDeFrase, limpiarCodigos, etiquetaAfirmacion } from "@/lib/codigos
 import { MapaDependencias as VistaMapa } from "@/components/MapaDependencias";
 import { ReporteMarkdown } from "@/components/ReporteMarkdown";
 import { descargarReporteHtml } from "@/lib/descargaReporte";
-import { mapaAMarkdown, sugerenciasAMarkdown } from "@/lib/mapa";
+import { eslabonMasDebil, mapaAMarkdown, sugerenciasAMarkdown } from "@/lib/mapa";
 import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
 import {
   ETIQUETA_CAMPO_VEREDICTO,
@@ -821,6 +821,15 @@ export default function Home() {
       for (const d of mapa.detallesSueltos) lines.push(`${d.afirmacionId} --es--> detalle_suelto`);
       for (const s of mapa.saltos) lines.push(`${s.afirmacionId} --le_falta--> ${s.piezaFaltante}`);
       for (const f of mapa.flechasFlojas) lines.push(`${f.desde} --flecha_floja--> ${f.hacia}`);
+      for (const e of mapa.eslabones ?? []) lines.push(`${e.desde} --eslabon_${e.tipo}--> ${e.hacia}`);
+      const debil = eslabonMasDebil(mapa);
+      if (debil) {
+        lines.push(
+          debil.clase === "salto"
+            ? `${debil.saltoId} --eslabon_mas_debil--> ${debil.afirmacionId}`
+            : `${debil.desde} --eslabon_mas_debil--> ${debil.hacia}`
+        );
+      }
     }
     return lines.join("\n");
   }

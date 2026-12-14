@@ -181,6 +181,19 @@ export const GLOSARIO = {
       "Una conexión entre dos afirmaciones que no está bien amarrada: la primera se podría cambiar por otra y la segunda seguiría igual.",
     ejemplo: "Si «turistas» se cambia por «estudiantes» y la conclusión no cambia, esa flecha es floja.",
   },
+  eslabon: {
+    termino: "Eslabón (tipo de paso)",
+    explicacion:
+      "Cada flecha del mapa es un paso de una afirmación a otra. El paso puede estar explicado (el texto dice por qué una lleva a la otra), apoyarse solo en datos (una cifra, una encuesta, una comparación entre países o la falta de pruebas de lo contrario, sin decir por qué pasa) o no tener razón (el texto lo da por hecho).",
+    ejemplo:
+      "«En 79 países subir el salario mínimo no aumentó el paro, así que aquí tampoco lo hará» se apoya solo en datos: falta decir por qué aquí pasaría lo mismo.",
+  },
+  eslabonMasDebil: {
+    termino: "Eslabón más débil",
+    explicacion:
+      "El paso del argumento que conviene revisar primero. Lo elige el programa con una regla fija, para que el mismo mapa siempre dé el mismo: primero una pieza que falta, después un paso sin razón, después uno que se apoya solo en datos y por último una flecha floja; entre iguales, el más cercano a la conclusión.",
+    ejemplo: "Si el texto salta de «hay menos celulares» a «aprenden más» sin decir por qué, ese es el eslabón más débil.",
+  },
   riesgo: {
     termino: "Riesgo a la vista o sin decir",
     explicacion: "Si el texto dice qué hecho lo desmentiría o cómo se podría comprobar.",
@@ -237,6 +250,8 @@ export const ORDEN_GLOSARIO: ClaveGlosario[] = [
   "detalleSuelto",
   "salto",
   "flechaFloja",
+  "eslabon",
+  "eslabonMasDebil",
   "riesgo",
   "variante",
   "resultadoVariante",

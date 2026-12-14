@@ -1,6 +1,6 @@
 import { asArray } from "./safe-array";
 import { verificarCita } from "./versiones-citas";
-import type { AfirmacionMapa, MapaDependencias } from "./types";
+import type { AfirmacionMapa, EslabonDebil, EslabonMapa, MapaDependencias, TipoEslabon } from "./types";
 import { etiquetaAfirmacion, limpiarCodigos } from "./codigos";
 
 /** Lo que devuelve el modelo, antes de limpiarlo (ver mapaDependenciasPrompt en prompts-mapa.ts). */
@@ -17,6 +17,7 @@ export type MapaBruto = {
   detallesSueltos?: { afirmacionId?: string; razon?: string }[];
   saltos?: { afirmacionId?: string; piezaFaltante?: string; razon?: string }[];
   flechasFlojas?: { desde?: string; hacia?: string; ejemploCambio?: string }[];
+  eslabones?: { desde?: string; hacia?: string; tipo?: string; razon?: string; comoProbarla?: string }[];
   alcance?: string[];
   riesgo?: { presente?: boolean; descripcion?: string; cita?: string; afirmacionId?: string };
   sugerencias?: { sobre?: string; sugerencia?: string }[];
@@ -126,6 +127,27 @@ export function normalizarMapa(bruto: MapaBruto, texto: string): MapaDependencia
       return existe && f.ejemploCambio;
     });
 
+  // Eslabones: uno por flecha que exista en el mapa (el primero que el modelo dio para esa flecha). Un tipo
+  // desconocido se descarta en vez de adivinarlo.
+  const TIPOS: TipoEslabon[] = ["explicada", "solo_datos", "sin_razon"];
+  const eslabonesVistos = new Set<string>();
+  const eslabones: EslabonMapa[] = asArray(bruto.eslabones)
+    .map((e) => ({
+      desde: limpio(e?.desde),
+      hacia: limpio(e?.hacia),
+      tipo: limpio(e?.tipo) as TipoEslabon,
+      razon: limpio(e?.razon),
+      comoProbarla: limpio(e?.comoProbarla),
+    }))
+    .filter((e) => {
+      const clave = `${e.desde}>${e.hacia}`;
+      const existe = (necesitaDe.get(e.hacia) ?? []).includes(e.desde);
+      if (!existe) console.error(`[mapa] eslabón ${clave} descartado: esa flecha no está en el mapa.`);
+      if (!existe || !TIPOS.includes(e.tipo) || eslabonesVistos.has(clave)) return false;
+      eslabonesVistos.add(clave);
+      return true;
+    });
+
   const riesgoCita = limpio(bruto.riesgo?.cita);
   return {
     queSeExplica: {
@@ -137,6 +159,7 @@ export function normalizarMapa(bruto: MapaBruto, texto: string): MapaDependencia
     detallesSueltos,
     saltos,
     flechasFlojas,
+    eslabones,
     alcance: asArray(bruto.alcance).map(limpio).filter(Boolean),
     riesgo: {
       presente: bruto.riesgo?.presente === true,
@@ -148,6 +171,85 @@ export function normalizarMapa(bruto: MapaBruto, texto: string): MapaDependencia
       .map((s) => ({ sobre: limpio(s?.sobre), sugerencia: limpio(s?.sugerencia) }))
       .filter((s) => s.sugerencia),
   };
+}
+
+/** Nivel de cada afirmación: 0 si no necesita a ninguna; si no, 1 + el nivel más alto de lo que necesita. Sirve
+ * para saber qué tan cerca de la conclusión está cada pieza. */
+function nivelesDe(mapa: MapaDependencias): Map<string, number> {
+  const nivel = new Map<string, number>();
+  const porId = new Map(mapa.afirmaciones.map((a) => [a.id, a]));
+  function calcular(id: string): number {
+    if (nivel.has(id)) return nivel.get(id)!;
+    const deps = porId.get(id)?.necesita ?? [];
+    const n = deps.length === 0 ? 0 : 1 + Math.max(...deps.map(calcular));
+    nivel.set(id, n);
+    return n;
+  }
+  mapa.afirmaciones.forEach((a) => calcular(a.id));
+  return nivel;
+}
+
+/**
+ * El eslabón que conviene revisar primero (tarjeta 27 del Sprint 4, dic 2026). Lo elige el programa con una regla
+ * fija, nunca el modelo, para que el mismo mapa dé siempre el mismo resultado:
+ *   1. un salto (una pieza que el texto no dice);
+ *   2. una flecha sin razón;
+ *   3. una flecha que se apoya solo en datos;
+ *   4. una flecha floja.
+ * Dentro de cada clase gana la que está más cerca de lo que el texto quiere explicar (primero las que llegan a
+ * ello, después la de nivel más alto); si empatan, la primera en el orden del texto.
+ */
+export function eslabonMasDebil(mapa: MapaDependencias): EslabonDebil | null {
+  const nivel = nivelesDe(mapa);
+  const llega = new Set(mapa.afirmaciones.filter((a) => a.llegaALoQueSeExplica).map((a) => a.id));
+  const orden = new Map(mapa.afirmaciones.map((a, i) => [a.id, i]));
+  const cercania = (id: string) => [llega.has(id) ? 1 : 0, nivel.get(id) ?? 0, -(orden.get(id) ?? 0)];
+  const mejor = <T>(lista: T[], destino: (x: T) => string): T | undefined =>
+    [...lista].sort((x, y) => {
+      const a = cercania(destino(x));
+      const b = cercania(destino(y));
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return b[i] - a[i];
+      return 0;
+    })[0];
+
+  const salto = mejor(mapa.saltos, (s) => s.afirmacionId);
+  if (salto) return { clase: "salto", afirmacionId: salto.afirmacionId, saltoId: salto.id };
+  const eslabones = mapa.eslabones ?? [];
+  for (const clase of ["sin_razon", "solo_datos"] as const) {
+    const e = mejor(eslabones.filter((x) => x.tipo === clase), (x) => x.hacia);
+    if (e) return { clase, desde: e.desde, hacia: e.hacia };
+  }
+  const floja = mejor(mapa.flechasFlojas, (f) => f.hacia);
+  if (floja) return { clase: "floja", desde: floja.desde, hacia: floja.hacia };
+  return null;
+}
+
+/** El eslabón (con su tipo) de una flecha, si el mapa lo trae. */
+export function eslabonDe(mapa: MapaDependencias, desde: string, hacia: string): EslabonMapa | undefined {
+  return (mapa.eslabones ?? []).find((e) => e.desde === desde && e.hacia === hacia);
+}
+
+/** El eslabón más débil en una frase para el lector, con lo que lo pondría a prueba o lo que le falta. */
+export function describirEslabonDebil(mapa: MapaDependencias, debil: EslabonDebil, nombres: Record<string, string> = {}): string {
+  const limpiar = (t: string) => limpiarCodigos(t, nombres);
+  const num = (id: string) => id.match(/\d+/)?.[0] ?? id;
+  const terminar = (t: string) => (/[.!?…]$/.test(t) ? t : `${t}.`);
+  if (debil.clase === "salto") {
+    const s = mapa.saltos.find((x) => x.id === debil.saltoId);
+    return terminar(`el salto antes de la afirmación ${num(debil.afirmacionId)}: el texto no dice "${limpiar(s?.piezaFaltante ?? "")}"`);
+  }
+  const tramo = `el paso de la afirmación ${num(debil.desde)} a la ${num(debil.hacia)}`;
+  if (debil.clase === "floja") {
+    const f = mapa.flechasFlojas.find((x) => x.desde === debil.desde && x.hacia === debil.hacia);
+    return terminar(`${tramo}, una flecha floja: ${limpiar(f?.ejemploCambio ?? "")}`);
+  }
+  const e = eslabonDe(mapa, debil.desde, debil.hacia);
+  const que = debil.clase === "solo_datos" ? "se apoya solo en datos" : "el texto lo da sin razón";
+  const partes = [`${tramo}: ${que}`];
+  if (e?.razon) partes.push(` (${limpiar(e.razon).replace(/[.]$/, "").replace(/^./, (c) => c.toLowerCase())})`);
+  let frase = terminar(partes.join(""));
+  if (e?.comoProbarla) frase += ` Se pondría a prueba así: ${terminar(limpiar(e.comoProbarla))}`;
+  return frase;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -164,9 +266,20 @@ export type NodoDibujo = {
   nivel: number;
   suelto: boolean;
   riesgo: boolean;
+  /** Recuadro "Falta" elegido como eslabón más débil. */
+  masDebil?: boolean;
 };
 
-export type FlechaDibujo = { desde: string; hacia: string; floja: boolean; tipo: "normal" | "falta" | "objetivo" };
+export type FlechaDibujo = {
+  desde: string;
+  hacia: string;
+  floja: boolean;
+  tipo: "normal" | "falta" | "objetivo";
+  /** Tipo de eslabón de la flecha, si el mapa lo trae (solo en flechas "normal"). */
+  eslabon?: TipoEslabon;
+  /** La flecha (o el recuadro "Falta") que el programa eligió como eslabón más débil. */
+  masDebil?: boolean;
+};
 
 export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flechas: FlechaDibujo[]; niveles: number } {
   const nivel = new Map<string, number>();
@@ -197,11 +310,21 @@ export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flec
     suelto: sueltos.has(a.id),
     riesgo: a.id === mapa.riesgo.afirmacionId,
   }));
+  const debil = eslabonMasDebil(mapa);
+  const flechaDebil = debil && debil.clase !== "salto" ? `${debil.desde}>${debil.hacia}` : "";
   const flechas: FlechaDibujo[] = mapa.afirmaciones.flatMap((a) =>
-    a.necesita.map((dep) => ({ desde: dep, hacia: a.id, floja: flojas.has(`${dep}>${a.id}`), tipo: "normal" as const }))
+    a.necesita.map((dep) => ({
+      desde: dep,
+      hacia: a.id,
+      floja: flojas.has(`${dep}>${a.id}`),
+      tipo: "normal" as const,
+      eslabon: eslabonDe(mapa, dep, a.id)?.tipo,
+      masDebil: `${dep}>${a.id}` === flechaDebil,
+    }))
   );
 
   for (const s of mapa.saltos) {
+    const esDebil = debil?.clase === "salto" && debil.saltoId === s.id;
     nodos.push({
       id: s.id,
       tipo: "falta",
@@ -209,8 +332,9 @@ export function armarDibujo(mapa: MapaDependencias): { nodos: NodoDibujo[]; flec
       nivel: (nivel.get(s.afirmacionId) ?? 1) - 1,
       suelto: false,
       riesgo: false,
+      masDebil: esDebil,
     });
-    flechas.push({ desde: s.id, hacia: s.afirmacionId, floja: false, tipo: "falta" });
+    flechas.push({ desde: s.id, hacia: s.afirmacionId, floja: false, tipo: "falta", masDebil: esDebil });
   }
 
   const maximo = nodos.reduce((m, n) => Math.max(m, n.nivel), 0);
@@ -251,6 +375,7 @@ export function rotuloSugerencia(sobre: string | undefined, nombres: Record<stri
   if (/^riesgo\b/i.test(t)) rotulo = "Cómo ponerlo a prueba";
   else if (/^alcance\b/i.test(t)) rotulo = "Alcance";
   else if (/flecha/i.test(t) && ids.length >= 2) rotulo = `Flecha floja de la afirmación ${n(ids[0])} a la ${n(ids[1])}`;
+  else if (/eslab[oó]n/i.test(t) && ids.length >= 2) rotulo = `Paso de la afirmación ${n(ids[0])} a la ${n(ids[1])}`;
   else if (/salto/i.test(t) && ids.length >= 1) rotulo = `Salto antes de la afirmación ${n(ids[0])}`;
   else if (/detalle\s+suelto/i.test(t) && ids.length >= 1) rotulo = `Detalle suelto en la afirmación ${n(ids[0])}`;
   else if (/^A\d+$/i.test(t)) rotulo = `Afirmación ${n(t)}`;
@@ -290,9 +415,20 @@ export function mapaAMarkdown(
 
   if (conAfirmaciones) l.push("**Afirmaciones**", "");
   for (const a of conAfirmaciones ? mapa.afirmaciones : []) {
+    const tipoTexto: Record<TipoEslabon, string> = { explicada: "explicada", solo_datos: "solo datos", sin_razon: "sin razón" };
+    const conTipo = a.necesita.map((dep) => {
+      const e = eslabonDe(mapa, dep, a.id);
+      return e ? `${num(dep)}, ${tipoTexto[e.tipo]}` : num(dep);
+    });
     const apoyo =
       a.necesita.length > 0
-        ? ` (necesita ${a.necesita.length === 1 ? "la afirmación" : "las afirmaciones"} ${lista(a.necesita)})`
+        ? ` (necesita ${a.necesita.length === 1 ? "la afirmación" : "las afirmaciones"} ${
+            !mapa.eslabones?.length
+              ? lista(a.necesita)
+              : conTipo.length <= 1
+                ? conTipo.join("")
+                : `${conTipo.slice(0, -1).join("; ")} y ${conTipo[conTipo.length - 1]}`
+          })`
         : "";
     const llega = a.llegaALoQueSeExplica ? " → llega a lo que se quiere explicar" : "";
     const riesgo = a.id === mapa.riesgo.afirmacionId ? " (dice cómo ponerlo a prueba)" : "";
@@ -300,16 +436,28 @@ export function mapaAMarkdown(
   }
   if (conAfirmaciones) l.push("");
 
+  // Eslabones débiles que no son saltos ni flechas flojas (esos ya tienen su línea): los de solo datos y sin razón.
+  const debil = eslabonMasDebil(mapa);
+  const eslabonesDebiles = (mapa.eslabones ?? []).filter(
+    (e) => e.tipo !== "explicada" && !(debil && debil.clase !== "salto" && debil.desde === e.desde && debil.hacia === e.hacia)
+  );
   const hayRevision =
-    mapa.detallesSueltos.length + mapa.saltos.length + mapa.flechasFlojas.length + mapa.alcance.length > 0 ||
-    mapa.riesgo.descripcion;
+    mapa.detallesSueltos.length + mapa.saltos.length + mapa.flechasFlojas.length + mapa.alcance.length + eslabonesDebiles.length > 0 ||
+    mapa.riesgo.descripcion ||
+    debil;
   if (hayRevision) {
     l.push("**Revisión**", "");
+    if (debil) l.push(`- **Eslabón más débil:** ${describirEslabonDebil(mapa, debil, nombres).replace(/^./, (c) => c.toUpperCase())}`);
     for (const d of mapa.detallesSueltos) l.push(`- Detalle suelto, afirmación ${num(d.afirmacionId)}: ${limpiar(d.razon)}`);
     for (const s of mapa.saltos)
       l.push(`- Salto antes de la afirmación ${num(s.afirmacionId)}: falta "${limpiar(s.piezaFaltante)}". ${limpiar(s.razon)}`.trim());
     for (const f of mapa.flechasFlojas)
       l.push(`- Flecha floja de la afirmación ${num(f.desde)} a la ${num(f.hacia)}: ${limpiar(f.ejemploCambio)}`);
+    for (const e of eslabonesDebiles) {
+      const que = e.tipo === "solo_datos" ? "se apoya solo en datos" : "sin razón";
+      const prueba = e.comoProbarla ? ` Se pondría a prueba así: ${limpiar(e.comoProbarla)}` : "";
+      l.push(`- Paso de la afirmación ${num(e.desde)} a la ${num(e.hacia)}, ${que}: ${limpiar(e.razon)}${prueba}`.trim());
+    }
     for (const c of mapa.alcance) l.push(`- Alcance: ${limpiar(c)}`);
     if (mapa.riesgo.descripcion) {
       l.push(`- ${mapa.riesgo.presente ? "Riesgo a la vista" : "Riesgo sin decir"}: ${limpiar(mapa.riesgo.descripcion)}`);

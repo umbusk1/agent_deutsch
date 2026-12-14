@@ -362,6 +362,22 @@ export type SaltoMapa = { id: string; afirmacionId: string; piezaFaltante: strin
  * seguiría igual. Solo se conserva si la flecha existe en el mapa. */
 export type FlechaFlojaMapa = { desde: string; hacia: string; ejemploCambio: string };
 
+/** Qué clase de eslabón es una flecha (criterio del podcast de Deutsch, dic 2026): "explicada" si el texto dice
+ * por qué la primera afirmación lleva a la segunda; "solo_datos" si las une solo con una cifra, una comparación,
+ * una encuesta, un conteo, un historial o la falta de pruebas de lo contrario, sin decir por qué eso vale aquí;
+ * "sin_razon" si el texto da el paso sin razón ni dato. */
+export type TipoEslabon = "explicada" | "solo_datos" | "sin_razon";
+
+/** Una flecha del mapa con su tipo y la observación que la pondría a prueba. Solo se conserva si la flecha
+ * existe en el mapa. */
+export type EslabonMapa = { desde: string; hacia: string; tipo: TipoEslabon; razon: string; comoProbarla: string };
+
+/** El eslabón que conviene revisar primero. Lo elige el programa con una regla fija (ver eslabonMasDebil en
+ * mapa.ts), nunca el modelo, para que dos corridas con el mismo mapa elijan el mismo. */
+export type EslabonDebil =
+  | { clase: "salto"; afirmacionId: string; saltoId: string }
+  | { clase: "sin_razon" | "solo_datos" | "floja"; desde: string; hacia: string };
+
 export type MapaDependencias = {
   queSeExplica: { enunciado: string; inferido: boolean };
   /** El texto es una pregunta y no una explicación: lo mapeado es el argumento que lleva a la pregunta. */
@@ -372,6 +388,8 @@ export type MapaDependencias = {
   detallesSueltos: DetalleSueltoMapa[];
   saltos: SaltoMapa[];
   flechasFlojas: FlechaFlojaMapa[];
+  /** Tipo de cada flecha. Opcional: los análisis guardados antes de diciembre de 2026 no lo tienen. */
+  eslabones?: EslabonMapa[];
   /** Consecuencias que la cadena explica sin haberlas buscado (puede estar vacío). */
   alcance: string[];
   /** afirmacionId: la afirmación del mapa que dice cómo se pondría a prueba el texto ("" si ninguna). Esa
