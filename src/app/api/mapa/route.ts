@@ -3,11 +3,14 @@ import { mapaDependenciasPrompt } from "@/lib/prompts-mapa";
 import { normalizarMapa, type MapaBruto } from "@/lib/mapa";
 import { crearRespuestaSse } from "@/lib/sse-stream";
 
-// 240s: una sola llamada (con el reintento interno de callTool por marcador mal formado), con timeout propio
+// 230s: una sola llamada (con el reintento interno de callTool por marcador mal formado), con timeout propio
 // de 110s — peor caso 2×110s = 220s, por debajo de este techo y de los 300s del plan Hobby con Fluid Compute.
+// OJO: 230 y no 240 a propósito. Vercel agrupa en una sola función las rutas con la misma configuración, y el
+// plan Hobby admite 12 funciones por despliegue: un maxDuration nuevo (240) creó una función más y el despliegue
+// de la vista previa falló (dic 2026). Al cambiar un maxDuration, usa uno de los valores que ya existen.
 // Subido de 120s/55s (dic 2026): con los eslabones (una línea por flecha) la respuesta es más larga, y en la
 // vista previa el mapa del texto del salario mínimo no llegó al reporte, lo más probable por el límite de 55s.
-export const maxDuration = 240;
+export const maxDuration = 230;
 
 // Mapa de dependencias: lectura aparte del texto entero, igual que Persuasión (step1b). Corre en paralelo con
 // Persuasión y Variantes al entrar a "Test", y nunca alimenta el veredicto. Toda la lógica vive dentro del
