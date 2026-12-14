@@ -57,9 +57,10 @@ SIGUE ESTOS PASOS EN ORDEN
          texto sí explica no hace "solo_datos": ahí el dato ilustra o mide, y la flecha es "explicada".
        · "sin_razon": el texto da el paso sin ninguna razón ni dato. No la marques como explicada para
          completarla: si hace falta una pieza para que se sostenga, repórtala también en saltos.
-     En "razon", una frase que diga qué une las dos afirmaciones (el mecanismo, o el dato). En "comoProbarla",
-     una frase con una observación concreta que mostraría que ese eslabón falla. Describe la observación, no
-     digas solo "habría que estudiarlo".
+     En "razon", una frase corta (15 palabras o menos) que diga qué une las dos afirmaciones (el mecanismo, o
+     el dato). En "comoProbarla", solo para los de "solo_datos" y "sin_razon", una frase corta con una
+     observación concreta que mostraría que ese eslabón falla; describe la observación, no digas solo "habría
+     que estudiarlo". Para los de "explicada" deja "comoProbarla" vacío ("").
    - Alcance: consecuencias que la cadena explica sin haberlas buscado, si las hay. Si no hay, deja la lista
      vacía; no las inventes.
    - Riesgo: si el texto dice qué lo desmentiría o cómo podría ponerse a prueba. Si lo dice, presente=true, una
@@ -168,7 +169,10 @@ ${REGLA_IDIOMA}
             hacia: { type: "string", description: "Id de la afirmación que la necesita" },
             tipo: { type: "string", enum: ["explicada", "solo_datos", "sin_razon"] },
             razon: { type: "string", description: "Qué une las dos afirmaciones: el mecanismo o el dato" },
-            comoProbarla: { type: "string", description: "Una observación concreta que mostraría que este eslabón falla" },
+            comoProbarla: {
+              type: "string",
+              description: "Una observación concreta que mostraría que este eslabón falla; vacío en los de tipo explicada",
+            },
           },
           required: ["desde", "hacia", "tipo", "razon", "comoProbarla"],
           additionalProperties: false,
