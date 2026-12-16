@@ -32,6 +32,18 @@ SIGUE ESTOS PASOS EN ORDEN
    texto que la respalde, en su idioma original, copiada exacta. Deja fuera adornos que no afirman nada
    (saludos, anécdotas de cómo se escribió el texto, frases de cierre sin contenido). Entre 3 y 15 afirmaciones;
    si el texto da para más, quédate con las que sostienen algo.
+   Para cortar, sigue estas reglas fijas, así dos lecturas del mismo texto cortan igual:
+   - Recorre el texto párrafo por párrafo, en orden. Corta donde cambia lo que se afirma, no donde termina una
+     oración: una oración con una sola idea es una afirmación; un párrafo con una sola idea también.
+   - Una afirmación es una idea que podría ser verdadera o falsa por sí sola. Si una oración une dos ideas así
+     ("A, y además B"; "A porque B"), sepáralas solo si otra afirmación necesita una sin la otra. Si no, van juntas.
+   - Una idea que el texto repite o dice con otras palabras es una sola afirmación, en el lugar donde aparece
+     por primera vez.
+   - Un ejemplo, caso o anécdota que ilustra una idea anterior va como afirmación propia, separada de la idea
+     que ilustra.
+   - Una idea de otro autor que el texto usa como apoyo es una afirmación. Dos ideas del mismo autor citado van
+     juntas, salvo que el texto use después una sin la otra.
+   - Si dudas entre juntar o separar, junta.
 
 3. FLECHAS. Para cada afirmación, anota en "necesita" cuáles otras afirmaciones necesita para sostenerse. La
    prueba es una sola: si quitas la primera, ¿la segunda se cae o se queda sin razón? Solo entonces hay flecha.
@@ -44,7 +56,14 @@ SIGUE ESTOS PASOS EN ORDEN
    - Detalles sueltos: afirmaciones que ninguna otra necesita y que tampoco llegan a lo que se quiere explicar.
      Di por qué: qué pasaría con el resto si se quitaran.
    - Saltos: lugares donde una afirmación depende de algo que el texto no dice. Escribe la pieza que falta, en
-     una frase, como la diría el autor.
+     una frase, como la diría el autor. Para no olvidar ninguno, revisa siempre estas tres preguntas, en este
+     orden, y anota un salto por cada respuesta que el texto no dé:
+       a) Cada fenómeno, fuerza o causa nueva que el texto presenta: ¿dice de dónde sale o por qué ocurre?
+       b) Cada paso de un plano a otro (de lo general a lo personal, de lo institucional a lo interior, de un
+          caso a una regla, de los datos a una conclusión): ¿dice cómo se conectan?
+       c) La conclusión o definición final: ¿dice por qué es esa y no otra parecida que también encajaría?
+     A lo sumo un salto por afirmación: si hay varios antes de la misma, quédate con el que más afecta a lo que
+     se quiere explicar.
    - Flechas flojas: flechas que pusiste en el paso 3, pero donde la primera pieza podría cambiarse por otra y la
      segunda seguiría igual. Da un ejemplo concreto del cambio. Solo puede ser floja una flecha que existe.
    - Eslabones: TODAS las flechas que pusiste en el paso 3, una por una, cada una con su tipo:
