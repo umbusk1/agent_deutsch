@@ -1087,11 +1087,11 @@ no lo trates como si fuera el primero.`
 inventes una comparación.`
   }
 
-Usa mecanismoGeneral (fijo, nunca cambia entre intentos) y la razón original por la que esta explicación salió
-frágil como contexto de fondo, pero la nota es sobre ESTE intento, no una reevaluación de todo el historial.
+Usa mecanismoGeneral (fijo, nunca cambia entre intentos) y la razón original por la que esta explicación no salió
+firme (salió frágil o parcialmente firme) como contexto de fondo, pero la nota es sobre ESTE intento, no una reevaluación de todo el historial.
 `.trim();
 
-  const user = `Mecanismo general (fijo):\n${mecanismoGeneral}\n\nPor qué salió frágil originalmente:\n${razonFragil}\n\nIntento actual (número ${numeroIntento}):\n${JSON.stringify(
+  const user = `Mecanismo general (fijo):\n${mecanismoGeneral}\n\nPor qué no salió firme originalmente:\n${razonFragil}\n\nIntento actual (número ${numeroIntento}):\n${JSON.stringify(
     intentoActual,
     null,
     2

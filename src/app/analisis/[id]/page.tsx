@@ -71,15 +71,10 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
           {/* La ruta GET solo manda la lista del supervisor a un admin. */}
           {registro.supervision && <SupervisionAdmin supervision={registro.supervision} />}
           <div className="actions">
+            {/* Taller de mejora (Sprint 5): corregir el texto con los puntos flojos a la vista, probar arreglos y
+                analizarlo como versión nueva. Solo el autor (el servidor lo vuelve a comprobar). */}
             {registro.texto && registro.usuario === usuarioActual && (
-              <button onClick={() => router.push(`/nuevo?version=${registro.id}`)}>
-                Editar y volver a analizar
-              </button>
-            )}
-            {registro.versionAnteriorId && (
-              <button onClick={() => router.push(`/analisis/${registro.id}/version`)}>
-                Ver qué cambió respecto a la versión anterior
-              </button>
+              <button onClick={() => router.push(`/analisis/${registro.id}/taller`)}>Abrir el taller de mejora</button>
             )}
             <button
               onClick={() =>

@@ -397,26 +397,13 @@ export default function Biblioteca() {
                       {item.problemasConExplicacion} con explicación
                     </span>
                     {item.versionNumero && <span className="badge">Versión {item.versionNumero}</span>}
-                    {item.hayAlgoMejorable && puedeMejorar(item) && (
-                      <Link
-                        href={`/analisis/${item.id}/mejora`}
-                        className="badge-link"
-                        title="Poner a prueba una reformulación de estas explicaciones o pasajes"
-                      >
-                        {item.totalMejorable} {item.totalMejorable === 1 ? "Mejora" : "Mejoras"}
-                      </Link>
-                    )}
                     <Link href={`/analisis/${item.id}`}>
                       <button>Ver reporte</button>
                     </Link>
-                    {item.versionNumero && (
-                      <Link href={`/analisis/${item.id}/version`}>
-                        <button>Ver cambios</button>
-                      </Link>
-                    )}
-                    {item.tieneTextoV2 && (
-                      <Link href={`/analisis/${item.id}/texto-v2`}>
-                        <button>Ver texto con cambios</button>
+                    {/* Taller de mejora (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
+                    {puedeMejorar(item) && (
+                      <Link href={`/analisis/${item.id}/taller`} title="Corregir el texto con sus puntos flojos a la vista">
+                        <button>Taller</button>
                       </Link>
                     )}
                     {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}

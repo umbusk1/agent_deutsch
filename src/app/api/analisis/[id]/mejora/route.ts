@@ -3,6 +3,7 @@ import { obtenerAnalisis } from "@/lib/analisis";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "@/lib/mejora";
 import { estaTextoDesbloqueado, textosDesbloqueadosEstaSemana, MEJORA_TEXTOS_LIMIT_SEMANAL } from "@/lib/usage";
 import { findUser } from "@/lib/users";
+import { esMejorable } from "@/lib/mejora-limites";
 
 export const maxDuration = 30;
 
@@ -40,7 +41,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ hallazgos: [], cupo: null });
     }
 
-    const fragiles = analisis.veredictos.filter((v) => v.veredicto === "FacilDeVariar");
+    // Frágiles y Parcialmente firmes (Sprint 5, dic 2026): desde que el mapa puede bajar una Firme a Parcialmente
+    // firme, estas son las más comunes, y el Taller de mejora las ofrece también.
+    const fragiles = analisis.veredictos.filter((v) => esMejorable(v.veredicto));
     const fragilIds = fragiles.map((v) => v.explicacionId);
     const sesionesExplicacion = await obtenerMejoraSesionesExplicacion(analisisId, fragilIds);
 
@@ -54,6 +57,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           cita: explicacion.cita,
           mecanismoGeneral: explicacion.mecanismoGeneral,
           razonFragil: v.justificacion,
+          veredicto: v.veredicto,
+          limitadoPorMapa: v.limitadoPorMapa ?? null,
           sesion: sesionesExplicacion.get(explicacion.id) ?? null,
         };
       })

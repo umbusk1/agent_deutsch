@@ -4,3 +4,9 @@
 // otro archivo.
 export const MAX_INTENTOS_EXPLICACION = 5;
 export const MAX_INTENTOS_PASAJE = 3;
+
+/** Qué resultados de una explicación se pueden poner a prueba en Mejora / el Taller: Frágil y, desde el Sprint 5
+ * (dic 2026), también Parcialmente firme. Firme y "sin poner a prueba" no. */
+export function esMejorable(veredicto: string): boolean {
+  return veredicto === "FacilDeVariar" || veredicto === "Mixta";
+}

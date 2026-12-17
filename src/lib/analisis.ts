@@ -16,6 +16,7 @@ import type { Supervision } from "./supervisor";
 import { findUser } from "./users";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "./mejora";
 import { tieneCambioAplicado } from "./textoV2";
+import { esMejorable } from "./mejora-limites";
 
 let redis: Redis | null = null;
 
@@ -225,7 +226,7 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
   return Promise.all(
     validos.map(async (r) => {
       const fragilIds = (r.veredictos ?? [])
-        .filter((v) => v.veredicto === "FacilDeVariar")
+        .filter((v) => esMejorable(v.veredicto))
         .map((v) => v.explicacionId);
       // Mixto cuenta como mejorable igual que AntiRacional (ver el mismo filtro en mejora/route.ts) — el
       // nombre de la variable se quedó igual por historia, pero ya no es literalmente "los que cierran el

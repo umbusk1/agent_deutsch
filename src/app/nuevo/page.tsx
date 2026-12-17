@@ -242,6 +242,13 @@ export default function Home() {
         setVersionDeId(idVersion);
         setVersionTextoBase(data.texto);
         setTexto(data.texto);
+        // Si viene del Taller de mejora, parte del borrador guardado allí (Sprint 5).
+        fetch(`/api/analisis/${idVersion}/taller`)
+          .then((res) => res.json())
+          .then((t) => {
+            if (typeof t?.borrador?.texto === "string" && t.borrador.texto.trim()) setTexto(t.borrador.texto);
+          })
+          .catch(() => {});
         setMetaFecha(data.metaFecha ?? "");
         setMetaAutor(data.metaAutor ?? "");
         setMetaMedio(data.metaMedio ?? "");
@@ -1932,9 +1939,9 @@ export default function Home() {
             {versionDeId && guardadoId && (
               <button
                 className="primary"
-                onClick={() => router.push(`/analisis/${guardadoId}/version`)}
+                onClick={() => router.push(`/analisis/${guardadoId}/taller#cambios`)}
               >
-                Ver qué cambió respecto a la versión anterior
+                Ver qué cambió, en el taller
                 {guardadoVersionNumero ? ` (versión ${guardadoVersionNumero})` : ""}
               </button>
             )}
