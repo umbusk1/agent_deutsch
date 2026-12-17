@@ -254,6 +254,8 @@ export type AfirmacionAncla = {
   llega?: boolean;
   /** true si el mapa la marca como detalle suelto (ninguna otra la necesita y no llega a la conclusión). */
   suelta?: boolean;
+  /** Pasaje del texto del que sale la afirmación. Sirve para reconocer una explicación nacida de un detalle suelto. */
+  cita?: string;
 };
 
 export function explicacionPrompt(texto: string, problemas: Problema[], afirmaciones: AfirmacionAncla[] = []) {
@@ -286,8 +288,9 @@ y las afirmaciones que cada una necesita). Úsalo como guía de recorrido:
 - Una explicación es una cadena del mapa que responde "por qué" a uno de los problemas: para cada candidata,
   pon en "apoyos" los ids de TODAS las afirmaciones del mapa en que se apoya (al menos una), en el orden del mapa.
 - Una afirmación con suelta=true es un detalle que el resto del texto no usa (un ejemplo, una concesión, un
-  adorno). No puede ser la base de una explicación: si una candidata se apoyaría solo en afirmaciones sueltas,
-  va a descartadas con tipo "detalle_suelto".
+  adorno). No puede ser la base de una explicación: si una candidata nace de una afirmación suelta (su cita es
+  el pasaje de esa afirmación), va a descartadas con tipo "detalle_suelto", aunque la acompañes con otras
+  afirmaciones en "apoyos" y aunque el mapa no la haya recogido.
 - Dos candidatas que se apoyan en las mismas afirmaciones y responden al mismo problema son UNA sola
   explicación: no la partas en dos ni la repitas con otras palabras.
 - Si el texto ofrece una explicación que el mapa no recogió, inclúyela igual con "apoyos" vacío.

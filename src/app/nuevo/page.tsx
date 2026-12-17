@@ -549,6 +549,7 @@ export default function Home() {
         necesita: a.necesita,
         llega: a.llegaALoQueSeExplica,
         suelta: sueltas.has(a.id),
+        cita: a.cita,
       }));
       const data = await callApiStream<{ explicaciones: Explicacion[]; descartadas: Descartada[] }>(
         "/api/step2",

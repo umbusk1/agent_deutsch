@@ -1,4 +1,5 @@
 import { callTool } from "@/lib/anthropic";
+import { afirmacionDeOrigen } from "@/lib/anclaje";
 import { explicacionPrompt, type AfirmacionAncla } from "@/lib/prompts";
 import { asArray } from "@/lib/safe-array";
 import { crearRespuestaSse } from "@/lib/sse-stream";
@@ -84,6 +85,18 @@ export async function POST(request: Request) {
     const vistas = new Set<string>();
     const ancladas = (anclas.length ? [...candidatas].sort((x, y) => primerApoyo(x.apoyos) - primerApoyo(y.apoyos) || x.i - y.i) : candidatas)
       .filter(({ c, apoyos }) => {
+        // Una candidata puede nacer de un detalle suelto aunque el modelo le sume otra afirmación en "apoyos" o lo
+        // deje vacío (dic 2026: la escena del ladrón, marcada suelta, volvió a juzgarse). Se reconoce comparando
+        // su cita y su resumen con las afirmaciones del mapa: si la más parecida es suelta, va a descartadas.
+        const origen = afirmacionDeOrigen(c, anclas);
+        if (origen && sueltas.has(origen.id)) {
+          descartadasPorSueltas.push({
+            cita: c.cita.trim(),
+            tipo: "detalle_suelto",
+            motivo: `Nace de la afirmación ${origen.id.replace(/^A/i, "")} del mapa, un detalle que el resto del texto no usa para llegar a lo que quiere explicar.`,
+          });
+          return false;
+        }
         if (apoyos.length === 0) return true;
         if (apoyos.every((id) => sueltas.has(id))) {
           const cuales = apoyos.map((id) => `la afirmación ${id.replace(/^A/i, "")}`).join(" y ");

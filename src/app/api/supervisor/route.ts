@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     }
 
     const arreglos = Array.isArray(respuesta.arreglos) ? respuesta.arreglos : [];
-    const resultado = aplicarArreglos(reporte, arreglos);
+    const resultado = aplicarArreglos(reporte, arreglos, resultados);
     const supervision: Supervision = { aplicados: resultado.aplicados, descartados: resultado.descartados };
     enviar({ reporte: resultado.reporte, supervision });
   });

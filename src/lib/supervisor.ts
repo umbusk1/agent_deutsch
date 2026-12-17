@@ -40,6 +40,8 @@ export type ArregloSupervisor = {
   original: string;
   reemplazo: string;
   motivo: string;
+  /** Id de la explicación (E1, E2...) cuando el arreglo cambia la etiqueta de su resultado; vacío si no. */
+  explicacionId?: string;
 };
 
 export type ArregloDescartado = ArregloSupervisor & { porQue: string };
@@ -65,9 +67,10 @@ export const ESQUEMA_SUPERVISOR = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["tipo", "original", "reemplazo", "motivo"],
+        required: ["tipo", "explicacionId", "original", "reemplazo", "motivo"],
         properties: {
           tipo: { type: "string", enum: [...TIPOS_ARREGLO] },
+          explicacionId: { type: "string" },
           original: { type: "string" },
           reemplazo: { type: "string" },
           motivo: { type: "string" },
@@ -82,7 +85,7 @@ export const SUPERVISOR_SYSTEM = `Eres el supervisor del Agente Deutsch. Otro mo
 Corrige SOLO lo que es un error comprobable, de estos tipos:
 1. numero: un número de afirmación, una cifra, una fecha o un conteo que no coincide con el texto o con el mapa. Por ejemplo, un consejo que habla de la afirmación 6 cuando el salto del mapa está antes de la afirmación 11.
 2. detalle_suelto: el reporte trata como pieza de una explicación algo que el mapa marca como suelto (que no lleva a la conclusión).
-3. veredicto_vs_mapa: una frase que presenta como sólido un paso que el mapa marca como flojo o sin razón, o al revés. Nunca cambies las etiquetas de resultado (Firme, Frágil, Parcialmente firme, Sin poner a prueba todavía): las pone el código. Si una frase contradice la etiqueta, arregla la frase para que diga lo mismo que la etiqueta.
+3. veredicto_vs_mapa: una frase que presenta como sólido un paso que el mapa marca como flojo o sin razón, o al revés; o una etiqueta de resultado (Firme, Frágil, Parcialmente firme, Sin poner a prueba todavía) que no coincide con el resultado que calculó el código para esa explicación en la lista RESULTADOS. Los resultados los pone el código: nunca elijas una etiqueta por tu cuenta. Si el reporte pone una etiqueta distinta de la del código, cámbiala exactamente por la del código y escribe en "explicacionId" el id de esa explicación (E1, E2...). Si una frase contradice la etiqueta del código, arregla la frase para que diga lo mismo que esa etiqueta.
 4. lectura_del_autor: el reporte le atribuye al autor algo que el texto no dice, o lo contrario de lo que dice.
 5. relacion: una relación absurda entre explicaciones, por ejemplo decir que dos explicaciones compiten cuando las dos pueden ser verdad a la vez.
 6. consejo_repetido: el mismo consejo aparece dos veces. Quita la repetición; para borrar una frase repetida completa, el reemplazo puede quedar vacío.
@@ -96,6 +99,7 @@ Reglas para cada arreglo:
 - "reemplazo" cambia solo lo necesario y encaja en el mismo lugar, con la misma gramática y el mismo formato. Escríbelo en español latinoamericano neutral, sin jerga técnica.
 - No toques los encabezados de sección.
 - "motivo" es una oración que dice qué dice el texto o el mapa.
+- "explicacionId" va vacío salvo cuando el arreglo cambia una etiqueta de resultado.
 - Como mucho ${MAX_ARREGLOS} arreglos, los más importantes primero.`;
 
 export type ResultadoExplicacion = { id: string; resumen: string; etiqueta: string };
@@ -138,8 +142,34 @@ const ETIQUETAS = Object.values(ETIQUETAS_VEREDICTO);
 
 /** Cuántas veces aparece cada etiqueta de resultado. "Firme" está dentro de "Parcialmente firme" con otra
  * mayúscula, así que se cuenta con mayúscula exacta y cada etiqueta por separado. */
-function huellaEtiquetas(t: string): string {
-  return ETIQUETAS.map((e) => contar(t, e)).join(",");
+function cuentaEtiquetas(t: string): number[] {
+  return ETIQUETAS.map((e) => contar(t, e));
+}
+
+/**
+ * Un arreglo puede cambiar una etiqueta de resultado solo para dejarla igual a la que calculó el código para esa
+ * explicación: cada etiqueta que agrega es la del código, cada una que quita es otra, y quita tantas como agrega.
+ * Devuelve null si el cambio de etiquetas está permitido (o no hay cambio), o el motivo para descartarlo.
+ */
+function revisarEtiquetas(a: ArregloSupervisor, resultados: ResultadoExplicacion[]): string | null {
+  const antes = cuentaEtiquetas(a.original);
+  const despues = cuentaEtiquetas(a.reemplazo);
+  if (antes.every((n, i) => n === despues[i])) return null;
+  const resultado = resultados.find((r) => r.id === a.explicacionId?.trim());
+  if (!resultado) return "cambiaba una etiqueta de resultado sin decir de qué explicación";
+  let agregadas = 0;
+  let quitadas = 0;
+  for (let i = 0; i < ETIQUETAS.length; i++) {
+    const diferencia = despues[i] - antes[i];
+    if (diferencia > 0) {
+      if (ETIQUETAS[i] !== resultado.etiqueta) return `ponía "${ETIQUETAS[i]}", pero el código calculó "${resultado.etiqueta}" para ${resultado.id}`;
+      agregadas += diferencia;
+    } else if (diferencia < 0) {
+      if (ETIQUETAS[i] === resultado.etiqueta) return `quitaba "${ETIQUETAS[i]}", que es lo que calculó el código para ${resultado.id}`;
+      quitadas -= diferencia;
+    }
+  }
+  return agregadas === quitadas ? null : "cambiaba la cantidad de etiquetas de resultado";
 }
 
 const lineasEncabezado = (t: string) => t.split("\n").filter((l) => l.trimStart().startsWith("#")).length;
@@ -151,6 +181,7 @@ function esArregloValido(a: unknown): a is ArregloSupervisor {
     typeof o.original === "string" &&
     typeof o.reemplazo === "string" &&
     typeof o.motivo === "string" &&
+    (o.explicacionId === undefined || typeof o.explicacionId === "string") &&
     typeof o.tipo === "string" &&
     (TIPOS_ARREGLO as readonly string[]).includes(o.tipo)
   );
@@ -163,7 +194,8 @@ function esArregloValido(a: unknown): a is ArregloSupervisor {
  */
 export function aplicarArreglos(
   reporte: string,
-  arreglos: unknown[]
+  arreglos: unknown[],
+  resultados: ResultadoExplicacion[] = []
 ): { reporte: string; aplicados: ArregloSupervisor[]; descartados: ArregloDescartado[] } {
   let actual = reporte;
   const aplicados: ArregloSupervisor[] = [];
@@ -176,6 +208,7 @@ export function aplicarArreglos(
       original: bruto.original,
       reemplazo: bruto.reemplazo,
       motivo: bruto.motivo.trim(),
+      ...(bruto.explicacionId?.trim() ? { explicacionId: bruto.explicacionId.trim() } : {}),
     };
     const descartar = (porQue: string) => {
       descartados.push({ ...a, porQue });
@@ -199,8 +232,9 @@ export function aplicarArreglos(
       descartar(`la frase original aparece ${veces} veces en el reporte`);
       continue;
     }
-    if (huellaEtiquetas(a.original) !== huellaEtiquetas(a.reemplazo)) {
-      descartar("cambiaba una etiqueta de resultado, que pone el código");
+    const problemaEtiqueta = revisarEtiquetas(a, resultados);
+    if (problemaEtiqueta) {
+      descartar(problemaEtiqueta);
       continue;
     }
     if (lineasEncabezado(a.original) !== lineasEncabezado(a.reemplazo)) {
@@ -228,7 +262,15 @@ export function normalizarSupervision(valor: unknown): Supervision | undefined {
   const corto = (s: string, n: number) => s.slice(0, n);
   const limpiar = (a: unknown): ArregloSupervisor | null =>
     esArregloValido(a)
-      ? { tipo: a.tipo, original: corto(a.original, 2000), reemplazo: corto(a.reemplazo, 2000), motivo: corto(a.motivo, 1000) }
+      ? {
+          tipo: a.tipo,
+          original: corto(a.original, 2000),
+          reemplazo: corto(a.reemplazo, 2000),
+          motivo: corto(a.motivo, 1000),
+          ...(typeof a.explicacionId === "string" && a.explicacionId.trim()
+            ? { explicacionId: corto(a.explicacionId.trim(), 10) }
+            : {}),
+        }
       : null;
   const aplicados = (Array.isArray(o.aplicados) ? o.aplicados : [])
     .slice(0, MAX_ARREGLOS)
