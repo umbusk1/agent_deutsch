@@ -10,6 +10,7 @@ import {
 import { crearRespuestaSse } from "@/lib/sse-stream";
 import { ETIQUETAS_VEREDICTO } from "@/lib/etiquetas";
 import { asArray } from "@/lib/safe-array";
+import { armarSeccionPrincipal, type SeccionRedactada } from "@/lib/veredictoEnTexto";
 import type {
   Explicacion,
   Problema,
@@ -182,8 +183,25 @@ export async function POST(request: Request) {
     );
     const persuasionPrompt = step7PersuasionPrompt(pasajesConPresion, pasajesDescartados ?? 0);
 
+    // La sección principal llega como una sección por explicación; el código la arma y pone la palabra del
+    // resultado (ver lib/veredictoEnTexto.ts), así que lo que se reintenta y se usa es el texto ya armado.
+    type ResultadoPrincipal = { secciones: SeccionRedactada[]; notaFinal?: string };
+    const pedirPrincipal = async () => {
+      const r = await callTool<ResultadoPrincipal>({ ...principalPrompt, effort: "medium" });
+      const armado = armarSeccionPrincipal(asArray(r?.secciones), r?.notaFinal, explicaciones, veredictos ?? []);
+      if (armado.corregidas > 0) {
+        console.warn(`[step7] el redactor escribió ${armado.corregidas} etiqueta(s) de resultado distinta(s) de la del código; corregidas.`);
+      }
+      // Si falta la sección de alguna explicación, el texto armado cuenta como vacío para que se reintente.
+      if (armado.faltan.length > 0) {
+        console.error(`[step7] faltan secciones para ${armado.faltan.join(", ")}.`);
+        return { seccionPrincipal: "", armado: armado.texto };
+      }
+      return { seccionPrincipal: armado.texto, armado: armado.texto };
+    };
+
     let [principalResult, persuasionResult] = await Promise.all([
-      callTool<{ seccionPrincipal: string }>({ ...principalPrompt, effort: "medium" }),
+      pedirPrincipal(),
       callTool<{ seccionPersuasion: string }>({ ...persuasionPrompt, effort: "medium" }),
     ]);
 
@@ -194,11 +212,11 @@ export async function POST(request: Request) {
     // vacío, sin ningún error. Antes esto se descartaba en silencio del reporte final (solo quedaba un
     // log); ahora se reintenta, y si sigue vacía tras el reintento, conAviso (más abajo) deja un aviso
     // visible en el reporte en vez de un hueco silencioso.
-    async function reintentarSiVacia<K extends string>(
-      resultado: Record<K, string>,
+    async function reintentarSiVacia<K extends string, T extends Record<K, string>>(
+      resultado: T,
       campo: K,
-      llamar: () => Promise<Record<K, string>>
-    ): Promise<Record<K, string> | null> {
+      llamar: () => Promise<T>
+    ): Promise<T | null> {
       const valor = resultado[campo];
       if (valor?.trim() && !tieneInglesSuelto(valor)) return null;
       console.error(
@@ -208,14 +226,16 @@ export async function POST(request: Request) {
     }
 
     const [principalReintento, persuasionReintento] = await Promise.all([
-      reintentarSiVacia(principalResult, "seccionPrincipal", () =>
-        callTool<{ seccionPrincipal: string }>({ ...principalPrompt, effort: "medium" })
-      ),
+      reintentarSiVacia(principalResult, "seccionPrincipal", pedirPrincipal),
       reintentarSiVacia(persuasionResult, "seccionPersuasion", () =>
         callTool<{ seccionPersuasion: string }>({ ...persuasionPrompt, effort: "medium" })
       ),
     ]);
     if (principalReintento) principalResult = principalReintento;
+    // Si el reintento tampoco trajo todas las secciones, se usa lo que sí llegó antes que dejar un hueco.
+    if (!principalResult.seccionPrincipal.trim() && principalResult.armado.trim()) {
+      principalResult = { ...principalResult, seccionPrincipal: principalResult.armado };
+    }
     if (persuasionReintento) persuasionResult = persuasionReintento;
 
     // resumenInicial vive acá, no en principalPrompt: depende solo del texto crudo, nunca de los datos

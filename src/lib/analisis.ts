@@ -12,6 +12,7 @@ import type {
   MapaDependencias,
 } from "./types";
 import type { ConsumoAnalisis } from "./consumo";
+import type { Supervision } from "./supervisor";
 import { findUser } from "./users";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "./mejora";
 import { tieneCambioAplicado } from "./textoV2";
@@ -82,6 +83,9 @@ export type AnalisisGuardado = {
   /** Tokens y llamadas a Claude de cada paso corrido (2026-12, ver consumo.ts). Opcional: ausente en análisis
    * guardados antes de este campo. Lo suma el navegador, así que es una cifra informativa, no contable. */
   consumo?: ConsumoAnalisis;
+  /** Arreglos que el supervisor aplicó al reporte (2026-12, ver supervisor.ts). Solo lo ve un admin: la ruta
+   * GET /api/analisis/[id] lo quita para los demás. Ausente en análisis guardados antes de este campo. */
+  supervision?: Supervision;
   /** Versiones (2026-10): solo presentes en análisis creados con "Editar y volver a analizar". La raíz es el
    * análisis original (versión 1, que NO tiene estos campos); versionNumero cuenta cronológicamente dentro de
    * la lista de su texto. Ausentes en todo análisis anterior — nada se migra. */
@@ -149,6 +153,7 @@ type GuardarAnalisisInput = {
   identificaciones?: IdentificacionExplicacion[];
   mapa?: MapaDependencias;
   consumo?: ConsumoAnalisis;
+  supervision?: Supervision;
   versionRaizId?: string;
   versionNumero?: number;
   versionAnteriorId?: string;
@@ -189,6 +194,7 @@ export async function guardarAnalisis(input: GuardarAnalisisInput): Promise<Anal
     ...(input.identificaciones !== undefined ? { identificaciones: input.identificaciones } : {}),
     ...(input.mapa !== undefined ? { mapa: input.mapa } : {}),
     ...(input.consumo !== undefined ? { consumo: input.consumo } : {}),
+    ...(input.supervision !== undefined ? { supervision: input.supervision } : {}),
     ...(input.versionRaizId !== undefined ? { versionRaizId: input.versionRaizId } : {}),
     ...(input.versionNumero !== undefined ? { versionNumero: input.versionNumero } : {}),
     ...(input.versionAnteriorId !== undefined ? { versionAnteriorId: input.versionAnteriorId } : {}),

@@ -17,6 +17,19 @@ export const PRECIOS_USD_POR_MILLON = {
   cacheLectura: 0.2,
 } as const;
 
+/** Precios de lista de Claude Opus 5.5, que usa solo el supervisor del reporte (ver supervisor.ts). */
+export const PRECIOS_SUPERVISOR_USD_POR_MILLON = {
+  entrada: 4,
+  salida: 20,
+  cacheEscritura: 5,
+  cacheLectura: 0.2,
+} as const;
+
+/** Nombre del paso del supervisor, tal como lo anota su ruta (ver crearRespuestaSse). */
+export const PASO_SUPERVISOR = "supervisor";
+
+type Precios = { entrada: number; salida: number; cacheEscritura: number; cacheLectura: number };
+
 export type Consumo = {
   /** Llamadas a Claude hechas (un reintento cuenta como otra llamada, porque se cobra igual). */
   llamadas: number;
@@ -52,8 +65,7 @@ export function sumarConsumos(lista: Consumo[]): Consumo {
   );
 }
 
-export function costoEstimadoUsd(c: Consumo): number {
-  const p = PRECIOS_USD_POR_MILLON;
+export function costoEstimadoUsd(c: Consumo, p: Precios = PRECIOS_USD_POR_MILLON): number {
   return (
     (c.entrada * p.entrada +
       c.salida * p.salida +
@@ -97,4 +109,33 @@ export function describirConsumo(c: Consumo): string {
   const dinero = new Intl.NumberFormat("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const llamadas = `${c.llamadas} ${c.llamadas === 1 ? "llamada" : "llamadas"} a Claude`;
   return `${llamadas} · ${miles.format(totalTokens(c))} tokens · unos US$ ${dinero.format(costoEstimadoUsd(c))}`;
+}
+
+function preciosDelPaso(paso: string): Precios {
+  return paso === PASO_SUPERVISOR ? PRECIOS_SUPERVISOR_USD_POR_MILLON : PRECIOS_USD_POR_MILLON;
+}
+
+/** Costo de una lista de pasos, cada uno con los precios de su modelo. */
+export function costoDePasosUsd(pasos: ConsumoPaso[]): number {
+  return pasos.reduce((total, p) => total + costoEstimadoUsd(p, preciosDelPaso(p.paso)), 0);
+}
+
+function lineaConsumo(c: Consumo, costo: number): string {
+  const miles = new Intl.NumberFormat("es");
+  const dinero = new Intl.NumberFormat("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const llamadas = `${c.llamadas} ${c.llamadas === 1 ? "llamada" : "llamadas"} a Claude`;
+  return `${llamadas} · ${miles.format(totalTokens(c))} tokens · unos US$ ${dinero.format(costo)}`;
+}
+
+/**
+ * Línea del pie del reporte a partir de los pasos: el total (cada paso con el precio de su modelo) y, si corrió
+ * el supervisor, lo suyo por separado. Ejemplo: "18 llamadas a Claude · 150.200 tokens · unos US$ 0,61. De eso,
+ * el supervisor (Opus): 1 llamada · 18.000 tokens · unos US$ 0,15".
+ */
+export function describirConsumoPasos(pasos: ConsumoPaso[]): string {
+  const total = lineaConsumo(sumarConsumos(pasos), costoDePasosUsd(pasos));
+  const delSupervisor = pasos.filter((p) => p.paso === PASO_SUPERVISOR);
+  if (delSupervisor.length === 0) return total;
+  const sup = lineaConsumo(sumarConsumos(delSupervisor), costoDePasosUsd(delSupervisor));
+  return `${total}. De eso, el supervisor (Opus): ${sup}`;
 }

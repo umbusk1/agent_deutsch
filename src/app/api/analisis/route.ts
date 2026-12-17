@@ -3,6 +3,7 @@ import { guardarAnalisis, listarAnalisis } from "@/lib/analisis";
 import { findUser } from "@/lib/users";
 import { registrarVersion, resolverVersionNueva } from "@/lib/versiones";
 import { normalizarConsumoAnalisis } from "@/lib/consumo";
+import { normalizarSupervision } from "@/lib/supervisor";
 import type {
   Problema,
   Explicacion,
@@ -59,6 +60,8 @@ export async function POST(request: Request) {
       mapa?: MapaDependencias;
       /** Tokens de cada paso, sumados en el navegador (ver consumo.ts). Se valida antes de guardar. */
       consumo?: unknown;
+      /** Arreglos del supervisor (ver supervisor.ts). Se valida antes de guardar. */
+      supervision?: unknown;
       /** Solo cuando este análisis es una versión nueva de otro (ver /api/step1). */
       versionAnteriorId?: string;
     };
@@ -107,6 +110,7 @@ export async function POST(request: Request) {
       identificaciones: body.identificaciones,
       mapa: body.mapa,
       consumo: normalizarConsumoAnalisis(body.consumo),
+      supervision: normalizarSupervision(body.supervision),
       ...(version ?? {}),
     });
 

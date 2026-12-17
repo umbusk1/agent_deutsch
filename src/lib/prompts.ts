@@ -1,3 +1,4 @@
+import { MARCA_RESULTADO } from "./veredictoEnTexto";
 import type Anthropic from "@anthropic-ai/sdk";
 import type {
   Explicacion,
@@ -31,6 +32,12 @@ Ese español debe ser SIEMPRE tuteo neutro latinoamericano (tú, hablas, puedes,
 podés, generá) ni modismos asociados a un país en particular, ni siquiera dentro de un ejemplo de pregunta o
 diálogo hipotético que incluyas en ese texto.
 `.trim();
+
+// Solo para los pasos que redactan el reporte (step7). Va aparte de REGLA_IDIOMA a propósito: REGLA_IDIOMA también
+// está en el prompt del mapa, y cambiarla cambiaría la huella de sus instrucciones y obligaría a rehacer todos los
+// mapas guardados (ver mapa-guardado.ts). Un reporte de la vista previa (dic 2026) dijo "quando" por "cuando".
+export const REGLA_SIN_OTRO_IDIOMA = `No se te escapen palabras de otro idioma parecidas al español (por ejemplo
+"quando" en vez de "cuando", "também" en vez de "también").`;
 
 // El reporte es una auditoría del texto, no una carta a quien lo escribió: aciertos, fallas y mejoras se dicen
 // sobre el texto, en tercera persona, de principio a fin (pedido de Moisés, diciembre 2026).
@@ -239,7 +246,20 @@ encontró en el texto en vez de un rechazo seco. Si hay al menos un problema ace
   };
 }
 
-export function explicacionPrompt(texto: string, problemas: Problema[]) {
+/** Afirmación del mapa de dependencias, tal como la recibe el paso de explicaciones para anclarse a ella. */
+export type AfirmacionAncla = {
+  id: string;
+  enunciado: string;
+  necesita: string[];
+  /** true si llega directamente a lo que el texto quiere explicar. */
+  llega?: boolean;
+  /** true si el mapa la marca como detalle suelto (ninguna otra la necesita y no llega a la conclusión). */
+  suelta?: boolean;
+  /** Pasaje del texto del que sale la afirmación. Sirve para reconocer una explicación nacida de un detalle suelto. */
+  cita?: string;
+};
+
+export function explicacionPrompt(texto: string, problemas: Problema[], afirmaciones: AfirmacionAncla[] = []) {
   const maestro = problemas.find((p) => p.tipo === "maestro");
 
   const chequeoDePuente = maestro
@@ -255,6 +275,30 @@ está argumentado.`
 puente.laguna=false con justificación "No hay problema maestro identificado en este texto" en todas las
 explicaciones.`;
 
+  // Anclaje al mapa (dic 2026): en el banco de pruebas, la lista de explicaciones cambiaba de una corrida a
+  // otra mientras el mapa de dependencias salía casi igual. Con el mapa a la vista, cada explicación dice en
+  // qué afirmaciones se apoya y el recorrido sigue el orden del mapa, así la lista depende menos del azar.
+  const anclaje = afirmaciones.length
+    ? `ANCLAJE AL MAPA: se te entregan las afirmaciones del mapa de dependencias de este mismo texto (con su id
+y las afirmaciones que cada una necesita). Úsalo como guía de recorrido:
+- Para que la lista salga igual cada vez que se analiza este texto, recorre el mapa siempre del mismo modo:
+  parte de las afirmaciones con llega=true (las que llegan a lo que el texto quiere explicar), en orden. Para
+  cada una, sigue hacia atrás lo que "necesita" y pregúntate si esa cadena responde "por qué" a alguno de los
+  problemas. Así nace cada candidata. Solo después revisa si queda alguna explicación del texto fuera de esas
+  cadenas.
+- Una explicación es una cadena del mapa que responde "por qué" a uno de los problemas: para cada candidata,
+  pon en "apoyos" los ids de TODAS las afirmaciones del mapa en que se apoya (al menos una), en el orden del mapa.
+- Una afirmación con suelta=true es un detalle que el resto del texto no usa (un ejemplo, una concesión, un
+  adorno). No puede ser la base de una explicación: si una candidata nace de una afirmación suelta (su cita es
+  el pasaje de esa afirmación), va a descartadas con tipo "detalle_suelto", aunque la acompañes con otras
+  afirmaciones en "apoyos" y aunque el mapa no la haya recogido.
+- Dos candidatas que se apoyan en las mismas afirmaciones y responden al mismo problema son UNA sola
+  explicación: no la partas en dos ni la repitas con otras palabras.
+- Si el texto ofrece una explicación que el mapa no recogió, inclúyela igual con "apoyos" vacío.
+- El mapa es una guía, no una prueba: una afirmación del mapa que solo narra o describe sigue sin ser una
+  explicación.`
+    : `No se entrega mapa de dependencias para este texto: deja "apoyos" vacío en todas las candidatas.`;
+
   const system = `
 ${REGLA_JERGA}
 
@@ -265,6 +309,13 @@ Ahora, y solo ahora, busca si el texto ofrece una EXPLICACIÓN genuina (un inten
 o "qué mecanismo produce X") para cada uno de los problemas ya formulados que se te entregan. No inventes una
 explicación para un problema si el texto no la ofrece — que un problema quede sin ninguna explicación candidata es
 un hallazgo legítimo de este paso, no un error: repórtalo simplemente sin candidatas asociadas a ese problema.
+
+SOLO LAS DEL AUTOR: cuenta únicamente las explicaciones que el autor del texto ofrece como suyas. Si el texto
+reproduce la explicación de otra persona o institución (un ministro, un organismo, un estudio, un rival) para
+informarla o para discutirla, sin hacerla suya, no es una candidata: ponla en descartadas con tipo
+"de_un_tercero" y di de quién es. Si el autor la adopta y la defiende con sus palabras, sí cuenta.
+
+${anclaje}
 
 Distingue las explicaciones de:
 - narración/descripción: relatar qué pasó o cómo son las cosas, sin proponer una causa o mecanismo.
@@ -322,7 +373,7 @@ cuál es la afirmación estructural y cuál el juicio de valor que se le pegó s
 puramente estructural, o si la parte evaluativa sí está argumentada con sus propias razones (no solo asumida),
 marca premisaValorOculta.presente=false con justificacion en null.
 
-Para cada afirmación descartada por ser narración, descripción, juicio normativo puro o distinción conceptual, cita el fragmento y explica
+Para cada afirmación descartada por ser narración, descripción, juicio normativo puro, distinción conceptual o explicación de un tercero, cita el fragmento y explica
 brevemente por qué no cuenta como explicación.
 
 Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
@@ -332,7 +383,11 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
     problemas.map((p) => ({ id: p.id, tipo: p.tipo, enunciado: p.enunciado })),
     null,
     2
-  )}`;
+  )}${
+    afirmaciones.length
+      ? `\n\nMapa de dependencias de este texto (afirmaciones en orden):\n${JSON.stringify(afirmaciones, null, 2)}`
+      : ""
+  }`;
 
   const inputSchema: Schema = {
     type: "object",
@@ -343,6 +398,11 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
           type: "object",
           properties: {
             problemaId: { type: "string", description: "El id del problema (de la lista entregada) que esta explicación responde" },
+            apoyos: {
+              type: "array",
+              items: { type: "string" },
+              description: "Ids de las afirmaciones del mapa (A1, A2...) en que se apoya esta explicación, en el orden del mapa; vacío si no hay mapa",
+            },
             cita: { type: "string", description: "Fragmento textual citado del artículo" },
             mecanismoGeneral: {
               type: "string",
@@ -383,7 +443,7 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
               required: ["presente", "justificacion"],
             },
           },
-          required: ["problemaId", "cita", "mecanismoGeneral", "resumen", "puente", "imagenCentral", "premisaValorOculta"],
+          required: ["problemaId", "apoyos", "cita", "mecanismoGeneral", "resumen", "puente", "imagenCentral", "premisaValorOculta"],
         },
       },
       descartadas: {
@@ -392,7 +452,7 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
           type: "object",
           properties: {
             cita: { type: "string" },
-            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual"] },
+            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual", "de_un_tercero", "detalle_suelto"] },
             motivo: { type: "string" },
           },
           required: ["cita", "tipo", "motivo"],
@@ -1406,7 +1466,14 @@ mismo problemaId, ESO YA CONFIRMA que abordan el mismo problema — no lo vuelva
 de texto entre sí. Para cada uno de estos pares, "no comparable" NO es una opción válida bajo ninguna
 circunstancia: tu única decisión es si compiten entre sí por resolver ese problema ("compite_con", son
 sustitutas/rivales genuinas) o si, pese a resolver el mismo problema, lo hacen de forma compatible y pueden
-convivir sin contradecirse ("complementa"). Esto se cumple incluso si a primera vista los resúmenes tratan
+convivir sin contradecirse ("complementa").
+
+PRUEBA PARA "compite_con" (vale para las dos partes): dos explicaciones compiten solo si NO pueden ser verdad las
+dos a la vez, es decir, si aceptar una obliga a que algo de la otra sea falso. Que traten aspectos distintos del
+mismo asunto, que una sea más amplia o que el texto use una para reforzar la otra no las hace rivales: eso es
+"complementa". Antes de elegir el tipo, escribe en "contradiccion" qué tendría que ser falso de una si la otra es
+verdad, en una frase concreta sobre su contenido. Si no encuentras esa contradicción, deja "contradiccion" vacío
+("") y el tipo es "complementa". Un "compite_con" sin contradicción escrita se cambia a "complementa". Esto se cumple incluso si a primera vista los resúmenes tratan
 aspectos superficialmente distintos del mismo asunto — no lo tomes como señal de que "no comparan". La
 justificación de cada par debe ser sustantiva y específica del contenido real de esas dos explicaciones — nunca
 una frase de relleno genérica que serviría igual para cualquier otro par (el mismo cuidado que ya exigimos en el
@@ -1439,9 +1506,15 @@ explicaciones, no fuerces nada ahí.
       : "\n\nNinguna explicación de esta lista comparte problemaId con otra."
   }`;
 
+  const contradiccionSchema = {
+    type: "string",
+    description:
+      "Qué tendría que ser falso de una explicación si la otra es verdad, en una frase concreta. Vacío (\"\") si las dos pueden ser verdad a la vez.",
+  };
   const relacionMismoProblemaSchema = {
     type: "object",
     properties: {
+      contradiccion: contradiccionSchema,
       tipo: { type: "string", enum: ["compite_con", "complementa"] },
       justificacion: {
         type: "string",
@@ -1449,7 +1522,7 @@ explicaciones, no fuerces nada ahí.
           "Sustantiva y específica del contenido real de ambas explicaciones — nunca una frase de relleno genérica.",
       },
     },
-    required: ["tipo", "justificacion"],
+    required: ["contradiccion", "tipo", "justificacion"],
   };
 
   const properties: Record<string, unknown> = {};
@@ -1468,10 +1541,11 @@ explicaciones, no fuerces nada ahí.
       properties: {
         explicacionAId: { type: "string" },
         explicacionBId: { type: "string" },
+        contradiccion: contradiccionSchema,
         tipo: { type: "string", enum: ["compite_con", "complementa"] },
         justificacion: { type: "string" },
       },
-      required: ["explicacionAId", "explicacionBId", "tipo", "justificacion"],
+      required: ["explicacionAId", "explicacionBId", "contradiccion", "tipo", "justificacion"],
     },
   };
   required.push("relacionesAdicionales");
@@ -1500,6 +1574,8 @@ export function step7PrincipalPrompt(
   const system = `
 ${CRITERIO_CENTRAL}
 
+${REGLA_SIN_OTRO_IDIOMA}
+
 Tu tarea en este paso: redactar la SECCIÓN PRINCIPAL de un reporte crítico más grande, para un lector interesado
 en la calidad argumentativa del texto. ${REGLA_AUDITORIA_NEUTRA} Esta sección cubre las explicaciones del texto. Otro
 paso, por separado, redacta la sección sobre persuasión (pasajes que apelan a lealtad, urgencia, autoridad, tabú
@@ -1507,7 +1583,9 @@ o vergüenza en vez de invitar al escrutinio) — no la menciones ni la anticipe
 
 Esta sección debe:
 
-- Estar completamente en español, en Markdown, organizada con encabezados por explicación relevante.
+- Estar completamente en español, en Markdown, con UNA sección por cada explicación de los datos (en "secciones":
+  su "explicacionId" tal como viene en los datos, un "titulo" corto sin numerales, y su "texto" sin encabezado). Lo
+  que no es de una sola explicación (preguntas que el texto deja abiertas) va en "notaFinal".
 - Ser compacta: UN párrafo por explicación — dos como máximo, y el segundo solo para la señal que sea
   genuinamente el hallazgo central de esa explicación, no un dato secundario que se agrega porque existe. Si
   hay más de una señal real de las de abajo compitiendo por ese espacio, ninguna desaparece del reporte para
@@ -1516,9 +1594,16 @@ Esta sección debe:
   detalle completo de cada sustitución intentada ya vive en otro lugar (tripletas.txt, y pronto el módulo de
   Mejora) — este reporte no lo repite variante por variante: nombra el resultado y, en la misma frase, la razón
   más clara que lo sostiene.
-- Nombra el resultado con su etiqueta tal como la ve el usuario en la app — "${ETIQUETAS_VEREDICTO.DificilDeVariar}",
-  "${ETIQUETAS_VEREDICTO.FacilDeVariar}", "${ETIQUETAS_VEREDICTO.Mixta}" o "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}"
-  según corresponda — esa etiqueta no es jerga, es el mismo vocabulario que el usuario ya ve en la app.
+- Donde nombres el resultado de la explicación de esa sección, escribe exactamente la marca ${MARCA_RESULTADO} en
+  lugar de la palabra (por ejemplo: "Puesta a prueba, esta idea resulta ${MARCA_RESULTADO}, aunque..."). El
+  código la cambia por la etiqueta que calculó, la misma que el usuario ve en la app. Nunca escribas tú las
+  etiquetas "${ETIQUETAS_VEREDICTO.DificilDeVariar}", "${ETIQUETAS_VEREDICTO.FacilDeVariar}",
+  "${ETIQUETAS_VEREDICTO.Mixta}" ni "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}" como resultado, ni en negrita:
+  usa la marca, una sola vez por sección. Las reglas de abajo que dicen "si el resultado es..." hablan del
+  veredicto de los datos; sirven para decidir qué contar, no para escribir la palabra.
+- Si el veredicto trae "limitadoPorMapa", di en la misma frase del resultado que el mapa de dependencias marca
+  ese paso como débil (usa lo que dice limitadoPorMapa) y que por eso la explicación no queda como
+  "${ETIQUETAS_VEREDICTO.DificilDeVariar}" aunque sus piezas resistieron las sustituciones. No la llames firme.
 - NUNCA mencionar a David Deutsch, Karl Popper, "difícil de variar", "fácil de variar", "falsable", "conjetura"
   ni ningún otro término técnico del método.
 - Si el resultado es "${ETIQUETAS_VEREDICTO.DificilDeVariar}", ancla la afirmación con una cláusula breve (no un
@@ -1609,12 +1694,28 @@ relación entre explicaciones, sin resumir ni cerrar.
   const inputSchema: Schema = {
     type: "object",
     properties: {
-      seccionPrincipal: {
+      secciones: {
+        type: "array",
+        description: "Una sección por explicación, en el orden de los datos, en prosa crítica, sin cierre ni conclusión general",
+        items: {
+          type: "object",
+          properties: {
+            explicacionId: { type: "string", description: "El id de la explicación tal como viene en los datos (E1, E2...)" },
+            titulo: { type: "string", description: "Título corto de la sección, sin numerales ni Markdown" },
+            texto: {
+              type: "string",
+              description: `Uno o dos párrafos en Markdown, sin encabezado; el resultado se escribe con la marca ${MARCA_RESULTADO}`,
+            },
+          },
+          required: ["explicacionId", "titulo", "texto"],
+        },
+      },
+      notaFinal: {
         type: "string",
-        description: "Sección del reporte sobre las explicaciones, en prosa crítica, formato Markdown, sin cierre ni conclusión general",
+        description: "Opcional: preguntas que el texto deja abiertas sin explicación. Vacío si no hay.",
       },
     },
-    required: ["seccionPrincipal"],
+    required: ["secciones"],
   };
 
   return {
@@ -1650,6 +1751,12 @@ no sostienen nada por mérito propio.
   la aplicación, pero cierra con 'X', una frase que no dice qué acción concreta constituye ese compromiso."
 
 ${REGLA_IDIOMA}
+
+${REGLA_SIN_OTRO_IDIOMA}
+
+Solo recibes estos pasajes, no el texto completo. Por eso no digas qué admite, reconoce, concede o dijo el texto
+en otras partes ("como el propio texto reconoce antes...", "pese a lo que el texto admitió..."): no lo sabes y
+puedes atribuirle algo que no dice. Habla solo de lo que está en las citas que recibes.
 
 Redáctalos en prosa crítica común, completamente en español, sin jerga técnica. Nunca uses las palabras "meme",
 "racional", "anti-racional" ni "mixto", y nunca menciones a David Deutsch.
@@ -1788,6 +1895,8 @@ pocas palabras llanas (por ejemplo "la presión social" o "el supuesto cultural"
 No inventes hallazgos que no estén en las secciones.
 
 ${REGLA_AUDITORIA_NEUTRA}
+
+${REGLA_SIN_OTRO_IDIOMA}
 
 ${REGLA_IDIOMA} Ninguna palabra suelta en inglés ni en otro idioma dentro de tu prosa (por ejemplo "also", "and",
 "however"): si el texto original está en otro idioma, tradúcelo todo; solo las citas literales entre comillas
