@@ -32,6 +32,12 @@ podés, generá) ni modismos asociados a un país en particular, ni siquiera den
 diálogo hipotético que incluyas en ese texto.
 `.trim();
 
+// Solo para los pasos que redactan el reporte (step7). Va aparte de REGLA_IDIOMA a propósito: REGLA_IDIOMA también
+// está en el prompt del mapa, y cambiarla cambiaría la huella de sus instrucciones y obligaría a rehacer todos los
+// mapas guardados (ver mapa-guardado.ts). Un reporte de la vista previa (dic 2026) dijo "quando" por "cuando".
+export const REGLA_SIN_OTRO_IDIOMA = `No se te escapen palabras de otro idioma parecidas al español (por ejemplo
+"quando" en vez de "cuando", "também" en vez de "también").`;
+
 // El reporte es una auditoría del texto, no una carta a quien lo escribió: aciertos, fallas y mejoras se dicen
 // sobre el texto, en tercera persona, de principio a fin (pedido de Moisés, diciembre 2026).
 const REGLA_AUDITORIA_NEUTRA = `
@@ -240,7 +246,15 @@ encontró en el texto en vez de un rechazo seco. Si hay al menos un problema ace
 }
 
 /** Afirmación del mapa de dependencias, tal como la recibe el paso de explicaciones para anclarse a ella. */
-export type AfirmacionAncla = { id: string; enunciado: string; necesita: string[] };
+export type AfirmacionAncla = {
+  id: string;
+  enunciado: string;
+  necesita: string[];
+  /** true si llega directamente a lo que el texto quiere explicar. */
+  llega?: boolean;
+  /** true si el mapa la marca como detalle suelto (ninguna otra la necesita y no llega a la conclusión). */
+  suelta?: boolean;
+};
 
 export function explicacionPrompt(texto: string, problemas: Problema[], afirmaciones: AfirmacionAncla[] = []) {
   const maestro = problemas.find((p) => p.tipo === "maestro");
@@ -264,9 +278,16 @@ explicaciones.`;
   const anclaje = afirmaciones.length
     ? `ANCLAJE AL MAPA: se te entregan las afirmaciones del mapa de dependencias de este mismo texto (con su id
 y las afirmaciones que cada una necesita). Úsalo como guía de recorrido:
-- Recorre las afirmaciones en orden. Una explicación es una cadena del mapa que responde "por qué" a uno de los
-  problemas: para cada candidata, pon en "apoyos" los ids de TODAS las afirmaciones del mapa en que se apoya
-  (al menos una), en el orden del mapa.
+- Para que la lista salga igual cada vez que se analiza este texto, recorre el mapa siempre del mismo modo:
+  parte de las afirmaciones con llega=true (las que llegan a lo que el texto quiere explicar), en orden. Para
+  cada una, sigue hacia atrás lo que "necesita" y pregúntate si esa cadena responde "por qué" a alguno de los
+  problemas. Así nace cada candidata. Solo después revisa si queda alguna explicación del texto fuera de esas
+  cadenas.
+- Una explicación es una cadena del mapa que responde "por qué" a uno de los problemas: para cada candidata,
+  pon en "apoyos" los ids de TODAS las afirmaciones del mapa en que se apoya (al menos una), en el orden del mapa.
+- Una afirmación con suelta=true es un detalle que el resto del texto no usa (un ejemplo, una concesión, un
+  adorno). No puede ser la base de una explicación: si una candidata se apoyaría solo en afirmaciones sueltas,
+  va a descartadas con tipo "detalle_suelto".
 - Dos candidatas que se apoyan en las mismas afirmaciones y responden al mismo problema son UNA sola
   explicación: no la partas en dos ni la repitas con otras palabras.
 - Si el texto ofrece una explicación que el mapa no recogió, inclúyela igual con "apoyos" vacío.
@@ -427,7 +448,7 @@ Sé exhaustivo pero no inventes explicaciones que el texto no contiene.
           type: "object",
           properties: {
             cita: { type: "string" },
-            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual", "de_un_tercero"] },
+            tipo: { type: "string", enum: ["narracion", "descripcion", "juicio_normativo", "distincion_conceptual", "de_un_tercero", "detalle_suelto"] },
             motivo: { type: "string" },
           },
           required: ["cita", "tipo", "motivo"],
@@ -1535,6 +1556,8 @@ export function step7PrincipalPrompt(
   const system = `
 ${CRITERIO_CENTRAL}
 
+${REGLA_SIN_OTRO_IDIOMA}
+
 Tu tarea en este paso: redactar la SECCIÓN PRINCIPAL de un reporte crítico más grande, para un lector interesado
 en la calidad argumentativa del texto. ${REGLA_AUDITORIA_NEUTRA} Esta sección cubre las explicaciones del texto. Otro
 paso, por separado, redacta la sección sobre persuasión (pasajes que apelan a lealtad, urgencia, autoridad, tabú
@@ -1554,6 +1577,9 @@ Esta sección debe:
 - Nombra el resultado con su etiqueta tal como la ve el usuario en la app — "${ETIQUETAS_VEREDICTO.DificilDeVariar}",
   "${ETIQUETAS_VEREDICTO.FacilDeVariar}", "${ETIQUETAS_VEREDICTO.Mixta}" o "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}"
   según corresponda — esa etiqueta no es jerga, es el mismo vocabulario que el usuario ya ve en la app.
+- Si el veredicto trae "limitadoPorMapa", di en la misma frase del resultado que el mapa de dependencias marca
+  ese paso como débil (usa lo que dice limitadoPorMapa) y que por eso la explicación no queda como
+  "${ETIQUETAS_VEREDICTO.DificilDeVariar}" aunque sus piezas resistieron las sustituciones. No la llames firme.
 - NUNCA mencionar a David Deutsch, Karl Popper, "difícil de variar", "fácil de variar", "falsable", "conjetura"
   ni ningún otro término técnico del método.
 - Si el resultado es "${ETIQUETAS_VEREDICTO.DificilDeVariar}", ancla la afirmación con una cláusula breve (no un
@@ -1685,6 +1711,12 @@ no sostienen nada por mérito propio.
   la aplicación, pero cierra con 'X', una frase que no dice qué acción concreta constituye ese compromiso."
 
 ${REGLA_IDIOMA}
+
+${REGLA_SIN_OTRO_IDIOMA}
+
+Solo recibes estos pasajes, no el texto completo. Por eso no digas qué admite, reconoce, concede o dijo el texto
+en otras partes ("como el propio texto reconoce antes...", "pese a lo que el texto admitió..."): no lo sabes y
+puedes atribuirle algo que no dice. Habla solo de lo que está en las citas que recibes.
 
 Redáctalos en prosa crítica común, completamente en español, sin jerga técnica. Nunca uses las palabras "meme",
 "racional", "anti-racional" ni "mixto", y nunca menciones a David Deutsch.
@@ -1823,6 +1855,8 @@ pocas palabras llanas (por ejemplo "la presión social" o "el supuesto cultural"
 No inventes hallazgos que no estén en las secciones.
 
 ${REGLA_AUDITORIA_NEUTRA}
+
+${REGLA_SIN_OTRO_IDIOMA}
 
 ${REGLA_IDIOMA} Ninguna palabra suelta en inglés ni en otro idioma dentro de tu prosa (por ejemplo "also", "and",
 "however"): si el texto original está en otro idioma, tradúcelo todo; solo las citas literales entre comillas

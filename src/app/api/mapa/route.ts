@@ -1,6 +1,6 @@
 import { callTool } from "@/lib/anthropic";
 import { mapaDependenciasPrompt } from "@/lib/prompts-mapa";
-import { normalizarMapa, type MapaBruto } from "@/lib/mapa";
+import { corregirSugerencias, normalizarMapa, type MapaBruto } from "@/lib/mapa";
 import { crearRespuestaSse } from "@/lib/sse-stream";
 import { guardarMapa, leerMapaGuardado } from "@/lib/mapa-guardado";
 
@@ -28,7 +28,8 @@ export async function POST(request: Request) {
     // eslabón más débil y el anclaje de las explicaciones, sale igual en cada análisis del mismo texto.
     const guardado = await leerMapaGuardado(texto);
     if (guardado) {
-      enviar({ mapa: guardado, reusado: true });
+      // corregirSugerencias otra vez: el mapa pudo guardarse antes de ese arreglo.
+      enviar({ mapa: corregirSugerencias(guardado), reusado: true });
       return;
     }
 

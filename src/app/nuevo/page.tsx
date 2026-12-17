@@ -535,7 +535,14 @@ export default function Home() {
     try {
       // Las explicaciones se anclan al mapa; si el mapa falló, se buscan sin él, como antes.
       const mapaData = await pedirMapa(texto);
-      const afirmaciones = mapaData.mapa?.afirmaciones.map((a) => ({ id: a.id, enunciado: a.enunciado, necesita: a.necesita }));
+      const sueltas = new Set(mapaData.mapa?.detallesSueltos.map((d) => d.afirmacionId) ?? []);
+      const afirmaciones = mapaData.mapa?.afirmaciones.map((a) => ({
+        id: a.id,
+        enunciado: a.enunciado,
+        necesita: a.necesita,
+        llega: a.llegaALoQueSeExplica,
+        suelta: sueltas.has(a.id),
+      }));
       const data = await callApiStream<{ explicaciones: Explicacion[]; descartadas: Descartada[] }>(
         "/api/step2",
         afirmaciones?.length ? { texto, problemas: problemasActivos, afirmaciones } : { texto, problemas: problemasActivos }
@@ -629,6 +636,9 @@ export default function Home() {
         problemas,
         variantesAceptadas: activas,
         identificaciones,
+        // Con el mapa, un veredicto Firme baja a Parcialmente firme si el mapa marca un paso débil dentro de las
+        // afirmaciones en que se apoya la explicación (ver step4/route.ts).
+        ...(mapa ? { mapa } : {}),
       });
       setVariantesAceptadas(activas);
       setVeredictos(data.veredictos);

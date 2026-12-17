@@ -149,7 +149,7 @@ export function normalizarMapa(bruto: MapaBruto, texto: string): MapaDependencia
     });
 
   const riesgoCita = limpio(bruto.riesgo?.cita);
-  return {
+  return corregirSugerencias({
     queSeExplica: {
       enunciado: limpio(bruto.queSeExplica?.enunciado),
       inferido: bruto.queSeExplica?.inferido === true,
@@ -170,7 +170,7 @@ export function normalizarMapa(bruto: MapaBruto, texto: string): MapaDependencia
     sugerencias: asArray(bruto.sugerencias)
       .map((s) => ({ sobre: limpio(s?.sobre), sugerencia: limpio(s?.sugerencia) }))
       .filter((s) => s.sugerencia),
-  };
+  });
 }
 
 /** Nivel de cada afirmación: 0 si no necesita a ninguna; si no, 1 + el nivel más alto de lo que necesita. Sirve
@@ -222,6 +222,52 @@ export function eslabonMasDebil(mapa: MapaDependencias): EslabonDebil | null {
   const floja = mejor(mapa.flechasFlojas, (f) => f.hacia);
   if (floja) return { clase: "floja", desde: floja.desde, hacia: floja.hacia };
   return null;
+}
+
+/**
+ * El paso más débil DENTRO de las afirmaciones en que se apoya una explicación (dic 2026). Usa la misma regla fija
+ * que eslabonMasDebil, pero solo mira lo que toca a esa explicación: saltos antes de una de sus afirmaciones, y
+ * flechas flojas o eslabones sin razón o de solo datos entre dos de sus afirmaciones. Sirve para que el veredicto
+ * no contradiga al mapa: una explicación con un paso así no puede quedar como Firme (ver step4).
+ */
+export function pasoDebilDeApoyos(mapa: MapaDependencias, apoyos: string[] | undefined): EslabonDebil | null {
+  const dentro = new Set(apoyos ?? []);
+  if (dentro.size === 0) return null;
+  const entre = (desde: string, hacia: string) => dentro.has(desde) && dentro.has(hacia);
+  return eslabonMasDebil({
+    ...mapa,
+    saltos: mapa.saltos.filter((x) => dentro.has(x.afirmacionId)),
+    flechasFlojas: mapa.flechasFlojas.filter((f) => entre(f.desde, f.hacia)),
+    eslabones: (mapa.eslabones ?? []).filter((e) => e.tipo !== "explicada" && entre(e.desde, e.hacia)),
+  });
+}
+
+/**
+ * Corrige el "sobre" de una sugerencia cuando no coincide con lo que el mapa calculó (dic 2026: un reporte llamó
+ * "detalle suelto" a la afirmación 10, que en el mapa era el comienzo de una flecha floja). Los detalles sueltos
+ * los calcula el código, no el modelo, así que el rótulo tiene que seguir al código:
+ *   - "detalle suelto A10" sin ese detalle suelto: pasa a la flecha floja o al eslabón débil que sale de A10, o
+ *     queda como "A10";
+ *   - "salto antes de A6" sin ese salto: queda como "A6".
+ * Se aplica al armar el mapa y también al leer un mapa guardado, que pudo guardarse antes de este arreglo.
+ */
+export function corregirSugerencias(mapa: MapaDependencias): MapaDependencias {
+  const sueltos = new Set(mapa.detallesSueltos.map((d) => d.afirmacionId));
+  const conSalto = new Set(mapa.saltos.map((x) => x.afirmacionId));
+  const sugerencias = mapa.sugerencias.map((s) => {
+    const id = s.sobre.match(/\bA\d+\b/i)?.[0]?.toUpperCase();
+    if (!id) return s;
+    if (/detalle\s+suelto/i.test(s.sobre) && !sueltos.has(id)) {
+      const floja = mapa.flechasFlojas.find((f) => f.desde === id);
+      if (floja) return { ...s, sobre: `flecha ${floja.desde}-${floja.hacia}` };
+      const debil = (mapa.eslabones ?? []).find((e) => e.desde === id && e.tipo !== "explicada");
+      if (debil) return { ...s, sobre: `eslabon ${debil.desde}-${debil.hacia}` };
+      return { ...s, sobre: id };
+    }
+    if (/salto/i.test(s.sobre) && !conSalto.has(id)) return { ...s, sobre: id };
+    return s;
+  });
+  return { ...mapa, sugerencias };
 }
 
 /** El eslabón (con su tipo) de una flecha, si el mapa lo trae. */

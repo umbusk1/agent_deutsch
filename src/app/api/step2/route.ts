@@ -37,8 +37,11 @@ export async function POST(request: Request) {
     }
 
     const anclas = Array.isArray(afirmaciones)
-      ? afirmaciones.filter((a) => typeof a?.id === "string" && typeof a?.enunciado === "string")
+      ? afirmaciones
+          .filter((a) => typeof a?.id === "string" && typeof a?.enunciado === "string")
+          .map((a) => ({ ...a, llega: a.llega === true, suelta: a.suelta === true }))
       : [];
+    const sueltas = new Set(anclas.filter((a) => a.suelta).map((a) => a.id));
     const prompt = explicacionPrompt(texto, problemas, anclas);
     const result = await callTool<{
       candidatas: {
@@ -74,10 +77,23 @@ export async function POST(request: Request) {
           (a, b) => ordenMapa.get(a)! - ordenMapa.get(b)!
         ),
       }));
+    // Una explicación que se apoya solo en detalles sueltos del mapa no sostiene nada de lo que el texto quiere
+    // explicar (dic 2026: en el banco de pruebas, el agente juzgó como explicación la comparación con dibujar o
+    // jugar en clase, que el mapa marcaba suelta). Se mueve a descartadas en código, por si el modelo no lo hizo.
+    const descartadasPorSueltas: Descartada[] = [];
     const vistas = new Set<string>();
     const ancladas = (anclas.length ? [...candidatas].sort((x, y) => primerApoyo(x.apoyos) - primerApoyo(y.apoyos) || x.i - y.i) : candidatas)
       .filter(({ c, apoyos }) => {
         if (apoyos.length === 0) return true;
+        if (apoyos.every((id) => sueltas.has(id))) {
+          const cuales = apoyos.map((id) => `la afirmación ${id.replace(/^A/i, "")}`).join(" y ");
+          descartadasPorSueltas.push({
+            cita: c.cita.trim(),
+            tipo: "detalle_suelto",
+            motivo: `Se apoya solo en ${cuales} del mapa, un detalle que el resto del texto no usa para llegar a lo que quiere explicar.`,
+          });
+          return false;
+        }
         const clave = `${c.problemaId}|${apoyos.join(",")}`;
         if (vistas.has(clave)) {
           console.error(`[step2] candidata repetida descartada (mismo problema y mismos apoyos: ${clave}).`);
@@ -115,7 +131,10 @@ export async function POST(request: Request) {
         },
       }));
 
-    const descartadas = asArray(result.descartadas).filter((d) => d.cita?.trim() && d.motivo?.trim());
+    const descartadas = [
+      ...asArray(result.descartadas).filter((d) => d.cita?.trim() && d.motivo?.trim()),
+      ...descartadasPorSueltas,
+    ];
 
     enviar({ explicaciones, descartadas });
   });

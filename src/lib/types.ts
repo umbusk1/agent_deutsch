@@ -31,7 +31,7 @@ export type Explicacion = {
 
 export type Descartada = {
   cita: string;
-  tipo: "narracion" | "descripcion" | "juicio_normativo" | "distincion_conceptual" | "de_un_tercero";
+  tipo: "narracion" | "descripcion" | "juicio_normativo" | "distincion_conceptual" | "de_un_tercero" | "detalle_suelto";
   motivo: string;
 };
 
@@ -118,6 +118,10 @@ export type Veredicto = {
   /** Resultado de la variante de conocimiento nuevo, aparte del veredicto principal — null si no aplicaba
    * (la explicación no hacía ninguna afirmación sobre el futuro) o si no hubo sustituto genuino que evaluar. */
   resisteConocimientoNuevo: { resultado: "rompe" | "sobrevive"; justificacion: string } | null;
+  /** Si el veredicto calculado por piezas era Firme y el mapa marca un paso débil dentro de las afirmaciones en
+   * que se apoya la explicación, el veredicto baja a Mixta y aquí queda el paso, en palabras para el lector
+   * (ver pasoDebilDeApoyos en mapa.ts). Ausente en análisis viejos o sin mapa. */
+  limitadoPorMapa?: string;
 };
 
 export type ProblemaNuevo = {
