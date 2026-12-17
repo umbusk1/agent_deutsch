@@ -1,3 +1,4 @@
+import { MARCA_RESULTADO } from "./veredictoEnTexto";
 import type Anthropic from "@anthropic-ai/sdk";
 import type {
   Explicacion,
@@ -1582,7 +1583,9 @@ o vergüenza en vez de invitar al escrutinio) — no la menciones ni la anticipe
 
 Esta sección debe:
 
-- Estar completamente en español, en Markdown, organizada con encabezados por explicación relevante.
+- Estar completamente en español, en Markdown, con UNA sección por cada explicación de los datos (en "secciones":
+  su "explicacionId" tal como viene en los datos, un "titulo" corto sin numerales, y su "texto" sin encabezado). Lo
+  que no es de una sola explicación (preguntas que el texto deja abiertas) va en "notaFinal".
 - Ser compacta: UN párrafo por explicación — dos como máximo, y el segundo solo para la señal que sea
   genuinamente el hallazgo central de esa explicación, no un dato secundario que se agrega porque existe. Si
   hay más de una señal real de las de abajo compitiendo por ese espacio, ninguna desaparece del reporte para
@@ -1591,9 +1594,13 @@ Esta sección debe:
   detalle completo de cada sustitución intentada ya vive en otro lugar (tripletas.txt, y pronto el módulo de
   Mejora) — este reporte no lo repite variante por variante: nombra el resultado y, en la misma frase, la razón
   más clara que lo sostiene.
-- Nombra el resultado con su etiqueta tal como la ve el usuario en la app — "${ETIQUETAS_VEREDICTO.DificilDeVariar}",
-  "${ETIQUETAS_VEREDICTO.FacilDeVariar}", "${ETIQUETAS_VEREDICTO.Mixta}" o "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}"
-  según corresponda — esa etiqueta no es jerga, es el mismo vocabulario que el usuario ya ve en la app.
+- Donde nombres el resultado de la explicación de esa sección, escribe exactamente la marca ${MARCA_RESULTADO} en
+  lugar de la palabra (por ejemplo: "Puesta a prueba, esta idea resulta ${MARCA_RESULTADO}, aunque..."). El
+  código la cambia por la etiqueta que calculó, la misma que el usuario ve en la app. Nunca escribas tú las
+  etiquetas "${ETIQUETAS_VEREDICTO.DificilDeVariar}", "${ETIQUETAS_VEREDICTO.FacilDeVariar}",
+  "${ETIQUETAS_VEREDICTO.Mixta}" ni "${ETIQUETAS_VEREDICTO.SinSustitutoGenuino}" como resultado, ni en negrita:
+  usa la marca, una sola vez por sección. Las reglas de abajo que dicen "si el resultado es..." hablan del
+  veredicto de los datos; sirven para decidir qué contar, no para escribir la palabra.
 - Si el veredicto trae "limitadoPorMapa", di en la misma frase del resultado que el mapa de dependencias marca
   ese paso como débil (usa lo que dice limitadoPorMapa) y que por eso la explicación no queda como
   "${ETIQUETAS_VEREDICTO.DificilDeVariar}" aunque sus piezas resistieron las sustituciones. No la llames firme.
@@ -1687,12 +1694,28 @@ relación entre explicaciones, sin resumir ni cerrar.
   const inputSchema: Schema = {
     type: "object",
     properties: {
-      seccionPrincipal: {
+      secciones: {
+        type: "array",
+        description: "Una sección por explicación, en el orden de los datos, en prosa crítica, sin cierre ni conclusión general",
+        items: {
+          type: "object",
+          properties: {
+            explicacionId: { type: "string", description: "El id de la explicación tal como viene en los datos (E1, E2...)" },
+            titulo: { type: "string", description: "Título corto de la sección, sin numerales ni Markdown" },
+            texto: {
+              type: "string",
+              description: `Uno o dos párrafos en Markdown, sin encabezado; el resultado se escribe con la marca ${MARCA_RESULTADO}`,
+            },
+          },
+          required: ["explicacionId", "titulo", "texto"],
+        },
+      },
+      notaFinal: {
         type: "string",
-        description: "Sección del reporte sobre las explicaciones, en prosa crítica, formato Markdown, sin cierre ni conclusión general",
+        description: "Opcional: preguntas que el texto deja abiertas sin explicación. Vacío si no hay.",
       },
     },
-    required: ["seccionPrincipal"],
+    required: ["secciones"],
   };
 
   return {
