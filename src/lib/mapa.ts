@@ -14,10 +14,10 @@ export type MapaBruto = {
     necesita?: string[];
     llegaALoQueSeExplica?: boolean;
   }[];
-  detallesSueltos?: { afirmacionId?: string; razon?: string }[];
-  saltos?: { afirmacionId?: string; piezaFaltante?: string; razon?: string }[];
-  flechasFlojas?: { desde?: string; hacia?: string; ejemploCambio?: string }[];
-  eslabones?: { desde?: string; hacia?: string; tipo?: string; razon?: string; comoProbarla?: string }[];
+  detallesSueltos?: { afirmacionId?: string; razon?: string; sugerencia?: string }[];
+  saltos?: { afirmacionId?: string; piezaFaltante?: string; razon?: string; sugerencia?: string }[];
+  flechasFlojas?: { desde?: string; hacia?: string; ejemploCambio?: string; sugerencia?: string }[];
+  eslabones?: { desde?: string; hacia?: string; tipo?: string; razon?: string; comoProbarla?: string; sugerencia?: string }[];
   alcance?: string[];
   riesgo?: { presente?: boolean; descripcion?: string; cita?: string; afirmacionId?: string };
   sugerencias?: { sobre?: string; sugerencia?: string }[];
@@ -167,10 +167,61 @@ export function normalizarMapa(bruto: MapaBruto, texto: string): MapaDependencia
       cita: riesgoCita,
       afirmacionId: riesgoId,
     },
-    sugerencias: asArray(bruto.sugerencias)
-      .map((s) => ({ sobre: limpio(s?.sobre), sugerencia: limpio(s?.sugerencia) }))
-      .filter((s) => s.sugerencia),
+    sugerencias: sugerenciasDePiezas(bruto, { detallesSueltos, saltos, flechasFlojas, eslabones }),
   });
+}
+
+/**
+ * "Cómo mejorar el texto" (dic 2026, banco de pruebas): antes el modelo escribía cada sugerencia aparte y la
+ * numeraba a mano ("salto antes de A6"), y a veces apuntaba mal ("El Poder de Decir No" decía 6 y 16 en vez de
+ * 11 y 19). Ahora cada sugerencia viene dentro de la pieza del mapa que corrige, y el rótulo lo arma el código a
+ * partir de esa pieza, así el número no puede quedar mal. Solo pasan las sugerencias de piezas que sobrevivieron
+ * a la limpieza: si el modelo llamó suelta a una afirmación que algo necesita, su sugerencia no entra.
+ * Orden: por la afirmación a la que llega cada pieza (en el orden del texto); después riesgo y alcance.
+ */
+function sugerenciasDePiezas(
+  bruto: MapaBruto,
+  piezas: Pick<MapaDependencias, "detallesSueltos" | "saltos" | "flechasFlojas" | "eslabones">
+): { sobre: string; sugerencia: string }[] {
+  const pos = (id: string) => Number(id.match(/\d+/)?.[0] ?? 0);
+  const deSuelto = new Map(asArray(bruto.detallesSueltos).map((d) => [limpio(d?.afirmacionId), limpio(d?.sugerencia)] as const));
+  const deSalto = new Map(asArray(bruto.saltos).map((s) => [limpio(s?.afirmacionId), limpio(s?.sugerencia)] as const));
+  const clave = (d: string, h: string) => `${d}>${h}`;
+  const deFloja = new Map(asArray(bruto.flechasFlojas).map((f) => [clave(limpio(f?.desde), limpio(f?.hacia)), limpio(f?.sugerencia)] as const));
+  const deEslabon = new Map(asArray(bruto.eslabones).map((e) => [clave(limpio(e?.desde), limpio(e?.hacia)), limpio(e?.sugerencia)] as const));
+
+  const lista: { orden: number; sobre: string; sugerencia: string }[] = [];
+  const conSalto = new Set<string>();
+  for (const s of piezas.saltos) {
+    const t = deSalto.get(s.afirmacionId);
+    if (!t) continue;
+    if (conSalto.has(s.afirmacionId)) continue;
+    conSalto.add(s.afirmacionId);
+    lista.push({ orden: pos(s.afirmacionId), sobre: `salto antes de ${s.afirmacionId}`, sugerencia: t });
+  }
+  const conFloja = new Set<string>();
+  for (const f of piezas.flechasFlojas) {
+    const t = deFloja.get(clave(f.desde, f.hacia));
+    if (!t) continue;
+    conFloja.add(clave(f.desde, f.hacia));
+    lista.push({ orden: pos(f.hacia), sobre: `flecha ${f.desde}-${f.hacia}`, sugerencia: t });
+  }
+  for (const e of piezas.eslabones ?? []) {
+    if (e.tipo === "explicada") continue;
+    const t = deEslabon.get(clave(e.desde, e.hacia));
+    // Una sola sugerencia por paso: si ya la tiene su flecha floja o el salto de la afirmación a la que llega, esta sobra.
+    if (!t || conFloja.has(clave(e.desde, e.hacia)) || conSalto.has(e.hacia)) continue;
+    lista.push({ orden: pos(e.hacia), sobre: `eslabon ${e.desde}-${e.hacia}`, sugerencia: t });
+  }
+  for (const d of piezas.detallesSueltos) {
+    const t = deSuelto.get(d.afirmacionId);
+    if (t) lista.push({ orden: pos(d.afirmacionId), sobre: `detalle suelto ${d.afirmacionId}`, sugerencia: t });
+  }
+  lista.sort((x, y) => x.orden - y.orden);
+  const finales = asArray(bruto.sugerencias)
+    .map((s) => ({ sobre: limpio(s?.sobre).toLowerCase(), sugerencia: limpio(s?.sugerencia) }))
+    .filter((s) => s.sugerencia && (s.sobre === "riesgo" || s.sobre === "alcance"));
+  return [...lista.map(({ sobre, sugerencia }) => ({ sobre, sugerencia })), ...finales];
 }
 
 /** Nivel de cada afirmación: 0 si no necesita a ninguna; si no, 1 + el nivel más alto de lo que necesita. Sirve
@@ -264,7 +315,8 @@ export function corregirSugerencias(mapa: MapaDependencias): MapaDependencias {
       if (debil) return { ...s, sobre: `eslabon ${debil.desde}-${debil.hacia}` };
       return { ...s, sobre: id };
     }
-    if (/salto/i.test(s.sobre) && !conSalto.has(id)) return { ...s, sobre: id };
+    // Un salto que no existe en el mapa: mejor sin número que con uno falso (antes quedaba "Afirmación 6").
+    if (/salto/i.test(s.sobre) && !conSalto.has(id)) return { ...s, sobre: "" };
     return s;
   });
   return { ...mapa, sugerencias };

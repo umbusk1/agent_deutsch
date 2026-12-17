@@ -1462,7 +1462,14 @@ mismo problemaId, ESO YA CONFIRMA que abordan el mismo problema — no lo vuelva
 de texto entre sí. Para cada uno de estos pares, "no comparable" NO es una opción válida bajo ninguna
 circunstancia: tu única decisión es si compiten entre sí por resolver ese problema ("compite_con", son
 sustitutas/rivales genuinas) o si, pese a resolver el mismo problema, lo hacen de forma compatible y pueden
-convivir sin contradecirse ("complementa"). Esto se cumple incluso si a primera vista los resúmenes tratan
+convivir sin contradecirse ("complementa").
+
+PRUEBA PARA "compite_con" (vale para las dos partes): dos explicaciones compiten solo si NO pueden ser verdad las
+dos a la vez, es decir, si aceptar una obliga a que algo de la otra sea falso. Que traten aspectos distintos del
+mismo asunto, que una sea más amplia o que el texto use una para reforzar la otra no las hace rivales: eso es
+"complementa". Antes de elegir el tipo, escribe en "contradiccion" qué tendría que ser falso de una si la otra es
+verdad, en una frase concreta sobre su contenido. Si no encuentras esa contradicción, deja "contradiccion" vacío
+("") y el tipo es "complementa". Un "compite_con" sin contradicción escrita se cambia a "complementa". Esto se cumple incluso si a primera vista los resúmenes tratan
 aspectos superficialmente distintos del mismo asunto — no lo tomes como señal de que "no comparan". La
 justificación de cada par debe ser sustantiva y específica del contenido real de esas dos explicaciones — nunca
 una frase de relleno genérica que serviría igual para cualquier otro par (el mismo cuidado que ya exigimos en el
@@ -1495,9 +1502,15 @@ explicaciones, no fuerces nada ahí.
       : "\n\nNinguna explicación de esta lista comparte problemaId con otra."
   }`;
 
+  const contradiccionSchema = {
+    type: "string",
+    description:
+      "Qué tendría que ser falso de una explicación si la otra es verdad, en una frase concreta. Vacío (\"\") si las dos pueden ser verdad a la vez.",
+  };
   const relacionMismoProblemaSchema = {
     type: "object",
     properties: {
+      contradiccion: contradiccionSchema,
       tipo: { type: "string", enum: ["compite_con", "complementa"] },
       justificacion: {
         type: "string",
@@ -1505,7 +1518,7 @@ explicaciones, no fuerces nada ahí.
           "Sustantiva y específica del contenido real de ambas explicaciones — nunca una frase de relleno genérica.",
       },
     },
-    required: ["tipo", "justificacion"],
+    required: ["contradiccion", "tipo", "justificacion"],
   };
 
   const properties: Record<string, unknown> = {};
@@ -1524,10 +1537,11 @@ explicaciones, no fuerces nada ahí.
       properties: {
         explicacionAId: { type: "string" },
         explicacionBId: { type: "string" },
+        contradiccion: contradiccionSchema,
         tipo: { type: "string", enum: ["compite_con", "complementa"] },
         justificacion: { type: "string" },
       },
-      required: ["explicacionAId", "explicacionBId", "tipo", "justificacion"],
+      required: ["explicacionAId", "explicacionBId", "contradiccion", "tipo", "justificacion"],
     },
   };
   required.push("relacionesAdicionales");

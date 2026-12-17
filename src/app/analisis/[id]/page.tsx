@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import type { AnalisisGuardado } from "@/lib/analisis";
 import { ReporteMarkdown } from "@/components/ReporteMarkdown";
 import { descargarReporteHtml } from "@/lib/descargaReporte";
-import { describirConsumo, sumarConsumos } from "@/lib/consumo";
+import { describirConsumoPasos } from "@/lib/consumo";
+import { SupervisionAdmin } from "@/components/SupervisionAdmin";
 
 function download(filename: string, content: string) {
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -63,10 +64,12 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
           </div>
           {registro.consumo && registro.consumo.pasos.length > 0 && (
             <p className="quote" style={{ marginTop: "1rem" }}>
-              Costo de este análisis: {describirConsumo(sumarConsumos(registro.consumo.pasos))} (estimado con
-              precios de lista).
+              Costo de este análisis: {describirConsumoPasos(registro.consumo.pasos)} (estimado con precios de
+              lista).
             </p>
           )}
+          {/* La ruta GET solo manda la lista del supervisor a un admin. */}
+          {registro.supervision && <SupervisionAdmin supervision={registro.supervision} />}
           <div className="actions">
             {registro.texto && registro.usuario === usuarioActual && (
               <button onClick={() => router.push(`/nuevo?version=${registro.id}`)}>
@@ -93,7 +96,14 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
             <button
               className="primary"
               onClick={() =>
-                descargarReporteHtml(reporteRef.current, registro.metaTitulo, `reporte-${registro.id}.html`)
+                descargarReporteHtml(
+                  reporteRef.current,
+                  registro.metaTitulo,
+                  `reporte-${registro.id}.html`,
+                  registro.consumo && registro.consumo.pasos.length > 0
+                    ? `Costo de este análisis: ${describirConsumoPasos(registro.consumo.pasos)}`
+                    : ""
+                )
               }
             >
               Descargar reporte con mapa

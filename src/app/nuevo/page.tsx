@@ -10,7 +10,9 @@ import { MapaDependencias as VistaMapa } from "@/components/MapaDependencias";
 import { ReporteMarkdown } from "@/components/ReporteMarkdown";
 import { descargarReporteHtml } from "@/lib/descargaReporte";
 import { eslabonMasDebil, mapaAMarkdown, sugerenciasAMarkdown } from "@/lib/mapa";
-import { describirConsumo, sumarConsumos, type Consumo, type ConsumoPaso } from "@/lib/consumo";
+import { describirConsumoPasos, type ConsumoPaso } from "@/lib/consumo";
+import type { Supervision } from "@/lib/supervisor";
+import { SupervisionAdmin } from "@/components/SupervisionAdmin";
 import {
   ETIQUETA_CAMPO_VEREDICTO,
   ETIQUETAS_VEREDICTO,
@@ -151,7 +153,8 @@ const ETAPAS_GUIADAS: { fase: Fase; titulo: string; detalle: string }[] = [
   {
     fase: "reporte",
     titulo: "Escribir el reporte",
-    detalle: "Redacta el reporte final en palabras sencillas y lo guarda en la Biblioteca.",
+    detalle:
+      "Redacta el reporte final en palabras sencillas, un segundo modelo lo relee contra el texto y el mapa para corregir errores, y lo guarda en la Biblioteca.",
   },
 ];
 
@@ -188,6 +191,7 @@ export default function Home() {
   const [metaTitulo, setMetaTitulo] = useState("");
 
   const [quota, setQuota] = useState<{
+    isAdmin?: boolean;
     unlimited: boolean;
     limit?: number;
     remaining?: number;
@@ -302,7 +306,9 @@ export default function Home() {
   // lleva en un ref para poder guardarlo al final sin esperar a que React actualice el estado; el estado solo
   // sirve para mostrar el total en pantalla.
   const consumosRef = useRef<ConsumoPaso[]>([]);
-  const [consumoTotal, setConsumoTotal] = useState<Consumo | null>(null);
+  const [consumoPasos, setConsumoPasos] = useState<ConsumoPaso[]>([]);
+  // Arreglos que el supervisor aplicó al reporte (ver supervisor.ts). Solo se muestran si quien analiza es admin.
+  const [supervision, setSupervision] = useState<Supervision | null>(null);
 
   async function callApi<T>(path: string, body: unknown): Promise<T> {
     const res = await fetch(path, {
@@ -369,7 +375,7 @@ export default function Home() {
         if (payload.error) throw new Error(payload.error);
         if (payload.consumo && typeof payload.consumo === "object") {
           consumosRef.current = [...consumosRef.current, payload.consumo as ConsumoPaso];
-          setConsumoTotal(sumarConsumos(consumosRef.current));
+          setConsumoPasos(consumosRef.current);
         }
         return payload as T;
       }
@@ -466,7 +472,8 @@ export default function Home() {
     // Un Paso 1 nuevo es un análisis nuevo: el conteo de consumo empieza de cero, y no hay resultados previos que
     // reusar.
     consumosRef.current = [];
-    setConsumoTotal(null);
+    setConsumoPasos([]);
+    setSupervision(null);
     resultadosPreviosRef.current = new Map();
     try {
       const data = await callApiStream<{ problemas: Problema[]; candidatos?: CandidatoProblema[] }>(
@@ -718,7 +725,30 @@ export default function Home() {
       const adicionales = data.sugerenciasAdicionales ?? [];
       const seccionFinal = mapa ? mapaAMarkdown(mapa, adicionales, false) : sugerenciasAMarkdown(adicionales);
       const seccionMapa = seccionFinal ? `\n\n${seccionFinal}` : "";
-      const reporteConEncabezado = `**${metaTitulo.trim()}**${metaLinea ? `\n${metaLinea}` : ""}\n\n${data.reporte}${seccionMapa}`;
+      // Supervisor (ver supervisor.ts): un segundo modelo relee el cuerpo del reporte contra el texto y el mapa y
+      // el código aplica sus arreglos puntuales. Si falla, el reporte sigue tal cual: nunca bloquea el reporte.
+      const cuerpo = `${data.reporte}${seccionMapa}`;
+      let cuerpoFinal = cuerpo;
+      let supervisionFinal: Supervision;
+      try {
+        const revisado = await callApiStream<{ reporte: string; supervision?: Supervision }>("/api/supervisor", {
+          texto,
+          reporte: cuerpo,
+          mapa,
+          explicaciones,
+          veredictos,
+        });
+        if (revisado.reporte?.trim()) cuerpoFinal = revisado.reporte;
+        supervisionFinal = revisado.supervision ?? { aplicados: [], descartados: [] };
+      } catch (e) {
+        supervisionFinal = {
+          aplicados: [],
+          descartados: [],
+          nota: `El supervisor no pudo revisar el reporte: ${e instanceof Error ? e.message : "error desconocido"}`,
+        };
+      }
+      setSupervision(supervisionFinal);
+      const reporteConEncabezado = `**${metaTitulo.trim()}**${metaLinea ? `\n${metaLinea}` : ""}\n\n${cuerpoFinal}`;
       setPasajesPersuasivos(pasajesActivos);
       setProblemasNuevos(problemasNuevosActivos);
       setReporte(reporteConEncabezado);
@@ -749,6 +779,7 @@ export default function Home() {
           identificaciones,
           ...(mapa ? { mapa } : {}),
           ...(consumosRef.current.length > 0 ? { consumo: { pasos: consumosRef.current } } : {}),
+          supervision: supervisionFinal,
         });
         setGuardadoId(guardado.id);
         setGuardadoVersionNumero(guardado.versionNumero ?? null);
@@ -1890,11 +1921,12 @@ export default function Home() {
           <div ref={reporteRef}>
             <ReporteMarkdown texto={reporte} mapa={mapa} />
           </div>
-          {consumoTotal && (
+          {consumoPasos.length > 0 && (
             <p className="quote" style={{ marginTop: "1rem" }}>
-              Costo de este análisis: {describirConsumo(consumoTotal)} (estimado con precios de lista).
+              Costo de este análisis: {describirConsumoPasos(consumoPasos)} (estimado con precios de lista).
             </p>
           )}
+          {quota?.isAdmin && supervision && <SupervisionAdmin supervision={supervision} />}
           <div className="actions">
             {versionDeId && guardadoId && (
               <button
@@ -1921,7 +1953,7 @@ export default function Home() {
                   reporteRef.current,
                   metaTitulo.trim(),
                   `reporte-${buildFilenameBase()}.html`,
-                  consumoTotal ? `Costo de este análisis: ${describirConsumo(consumoTotal)}` : ""
+                  consumoPasos.length > 0 ? `Costo de este análisis: ${describirConsumoPasos(consumoPasos)}` : ""
                 )
               }
             >

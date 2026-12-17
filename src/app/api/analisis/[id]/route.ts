@@ -4,12 +4,20 @@ import { findUser } from "@/lib/users";
 
 export const maxDuration = 30;
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const registro = await obtenerAnalisis(id);
     if (!registro) {
       return NextResponse.json({ error: "Análisis no encontrado." }, { status: 404 });
+    }
+    // La lista de arreglos del supervisor es una herramienta interna: solo la ve un admin.
+    const rawUsername = request.headers.get("x-au-user");
+    const user = rawUsername ? findUser(decodeURIComponent(rawUsername)) : undefined;
+    if (user?.role !== "admin") {
+      const { supervision: _oculta, ...visible } = registro;
+      void _oculta;
+      return NextResponse.json(visible);
     }
     return NextResponse.json(registro);
   } catch (error) {

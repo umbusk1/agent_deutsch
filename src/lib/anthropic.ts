@@ -16,6 +16,58 @@ function getClient(): Anthropic {
 
 export const MODEL = "claude-sonnet-5";
 
+/** Modelo del supervisor del reporte (ver supervisor.ts): un modelo más capaz que relee el trabajo de MODEL. */
+export const SUPERVISOR_MODEL = "claude-opus-5-5";
+
+/**
+ * Llamada al supervisor con salida estructurada (output_config.format). Opus 5.5 no acepta tool_choice forzado,
+ * por eso no usa callTool. Va en streaming para que una respuesta larga no choque con el límite de tiempo de las
+ * llamadas sin streaming. Devuelve null si el modelo se negó a responder (stop_reason "refusal"): quien llama
+ * deja el reporte como estaba.
+ */
+export async function callSupervisorJson<T>(params: {
+  system: string;
+  user: string;
+  schema: Record<string, unknown>;
+  maxTokens?: number;
+  timeoutMs?: number;
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+}): Promise<T | null> {
+  let response;
+  try {
+    response = await getClient()
+      .messages.stream(
+        {
+          model: SUPERVISOR_MODEL,
+          max_tokens: params.maxTokens ?? 16_000,
+          system: params.system,
+          messages: [{ role: "user", content: params.user }],
+          output_config: {
+            effort: params.effort ?? "medium",
+            format: { type: "json_schema", schema: params.schema },
+          },
+        },
+        { timeout: params.timeoutMs ?? 240_000 }
+      )
+      .finalMessage();
+  } catch (error) {
+    throw new Error(friendlyClaudeErrorMessage(error));
+  }
+  anotarUso(response.usage);
+  if (response.stop_reason === "refusal") return null;
+  if (response.stop_reason === "max_tokens") {
+    throw new Error("El supervisor se quedó sin espacio antes de terminar su revisión.");
+  }
+  const texto = response.content
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+  try {
+    return JSON.parse(texto) as T;
+  } catch {
+    throw new Error("El supervisor no devolvió una lista de arreglos legible.");
+  }
+}
+
 type ToolCallParams = {
   system: string;
   user: string;

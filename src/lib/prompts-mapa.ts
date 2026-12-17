@@ -87,11 +87,14 @@ SIGUE ESTOS PASOS EN ORDEN
      una de tus afirmaciones es la que dice cómo se pondría a prueba el texto, pon su id en afirmacionId (no
      cuenta como detalle suelto aunque ninguna otra la necesite); si no, deja afirmacionId vacío.
 
-5. SUGERENCIAS. Para cada problema que señalaste, una sugerencia concreta para mejorar el texto, en una o dos
-   frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. "sobre" dice a qué se refiere, con
-   una de estas formas exactas: "A4" (una afirmación), "salto antes de A6", "flecha A2-A3" (una flecha floja),
-   "eslabon A2-A3" (un eslabón de solo datos o sin razón), "detalle suelto A3", "riesgo" o "alcance". Los eslabones
-   explicados no llevan sugerencia. El programa las convierte en frases para el lector.
+5. SUGERENCIAS. Cada problema que señalaste lleva una sugerencia concreta para mejorar el texto, en una o dos
+   frases, que diga qué le convendría agregar, quitar o precisar. No reescribas el texto. La sugerencia va DENTRO
+   de la pieza que corrige, en su campo "sugerencia": en cada detalle suelto, cada salto, cada flecha floja y cada
+   eslabón de solo datos o sin razón. Así el programa sabe a qué afirmación se refiere sin que tengas que
+   numerarla. Los eslabones explicados llevan "sugerencia" vacía (""). Si una misma flecha es floja y además es de
+   solo datos o sin razón, pon la sugerencia en la flecha floja y deja vacía la del eslabón; si un eslabón débil
+   llega a una afirmación que ya tiene un salto, pon la sugerencia en el salto y deja vacía la del eslabón. La
+   lista "sugerencias" aparte es solo para el riesgo y el alcance: "sobre" es "riesgo" o "alcance".
 
 CÓMO ESCRIBIR
 
@@ -148,8 +151,9 @@ ${REGLA_IDIOMA}
           properties: {
             afirmacionId: { type: "string" },
             razon: { type: "string" },
+            sugerencia: { type: "string", description: "Qué le convendría al texto con este detalle suelto" },
           },
-          required: ["afirmacionId", "razon"],
+          required: ["afirmacionId", "razon", "sugerencia"],
           additionalProperties: false,
         },
       },
@@ -161,8 +165,9 @@ ${REGLA_IDIOMA}
             afirmacionId: { type: "string", description: "La afirmación que queda sin apoyo" },
             piezaFaltante: { type: "string", description: "Lo que el texto no dice y haría falta, en una frase" },
             razon: { type: "string" },
+            sugerencia: { type: "string", description: "Qué le convendría agregar al texto para cerrar este salto" },
           },
-          required: ["afirmacionId", "piezaFaltante", "razon"],
+          required: ["afirmacionId", "piezaFaltante", "razon", "sugerencia"],
           additionalProperties: false,
         },
       },
@@ -174,8 +179,9 @@ ${REGLA_IDIOMA}
             desde: { type: "string", description: "Id de la afirmación necesitada" },
             hacia: { type: "string", description: "Id de la afirmación que la necesita" },
             ejemploCambio: { type: "string", description: "Un cambio concreto de la primera que dejaría igual a la segunda" },
+            sugerencia: { type: "string", description: "Qué le convendría precisar al texto para que esta flecha no sea floja" },
           },
-          required: ["desde", "hacia", "ejemploCambio"],
+          required: ["desde", "hacia", "ejemploCambio", "sugerencia"],
           additionalProperties: false,
         },
       },
@@ -192,8 +198,12 @@ ${REGLA_IDIOMA}
               type: "string",
               description: "Una observación concreta que mostraría que este eslabón falla; vacío en los de tipo explicada",
             },
+            sugerencia: {
+              type: "string",
+              description: "Qué le convendría agregar al texto en este paso; vacío en los de tipo explicada o si ya va en su flecha floja o su salto",
+            },
           },
-          required: ["desde", "hacia", "tipo", "razon", "comoProbarla"],
+          required: ["desde", "hacia", "tipo", "razon", "comoProbarla", "sugerencia"],
           additionalProperties: false,
         },
       },
@@ -214,7 +224,7 @@ ${REGLA_IDIOMA}
         items: {
           type: "object",
           properties: {
-            sobre: { type: "string" },
+            sobre: { type: "string", enum: ["riesgo", "alcance"] },
             sugerencia: { type: "string" },
           },
           required: ["sobre", "sugerencia"],

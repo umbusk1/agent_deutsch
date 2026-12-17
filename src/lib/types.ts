@@ -137,6 +137,8 @@ export type Relacion = {
   explicacionBId: string;
   tipo: "compite_con" | "complementa";
   justificacion: string;
+  /** Solo en "compite_con": qué tendría que ser falso de una si la otra es verdad (ver step6Prompt). */
+  contradiccion?: string;
 };
 
 export type Alcance = {
