@@ -155,9 +155,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "El texto es demasiado largo para revisarlo." }, { status: 400 });
   }
   const observaciones = limpiarObservaciones(body?.observaciones);
-  if (observaciones.length === 0) {
-    return NextResponse.json({ error: "No hay cambios nuevos que revisar." }, { status: 400 });
-  }
   if (observaciones.length > MAX_OBSERVACIONES_POR_RONDA) {
     return NextResponse.json(
       { error: `Son demasiadas observaciones para una sola revisión (más de ${MAX_OBSERVACIONES_POR_RONDA}).` },
@@ -173,10 +170,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const lista = limpiarLista(body?.lista);
   const originales = limpiarOriginales(body?.originales);
   const rangos = limpiarRangos(body?.rangos, textoActual.length);
+  // Sin observaciones nuevas que revisar (todo lo que cambiaste ya se revisó antes), se guarda la versión igual,
+  // sin llamar al modelo.
+  if (observaciones.length === 0 && lista.length === 0) {
+    return NextResponse.json({ error: "No hay nada que guardar." }, { status: 400 });
+  }
+  if (textoActual === anterior.texto) {
+    return NextResponse.json({ error: "El texto es igual al de esta versión: no hay versión nueva que guardar." }, { status: 400 });
+  }
 
   // Mismo cupo que Mejora: un texto desbloqueado esta semana se puede revisar las veces que haga falta; los admin
   // no tocan el cupo.
-  if (user.role !== "admin") {
+  if (user.role !== "admin" && observaciones.length > 0) {
     const { desbloqueado } = await desbloquearTextoMejora(user.username, id);
     if (!desbloqueado) {
       return NextResponse.json(
@@ -187,16 +192,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   return crearRespuestaSse(request, "seguimiento", async (enviar) => {
-    const crudo = await callTool<{ resultados?: unknown }>({
-      system: seguimientoSystem,
-      user: seguimientoUser(textoActual, observaciones),
-      toolName: "registrar_revision",
-      toolDescription: "Registra, para cada observación de la lista, si el cambio del autor la resolvió.",
-      inputSchema: seguimientoSchema,
-      strict: true,
-      maxTokens: 6000,
-      timeoutMs: 120_000,
-    });
+    const crudo: { resultados?: unknown } =
+      observaciones.length === 0
+        ? { resultados: [] }
+        : await callTool<{ resultados?: unknown }>({
+            system: seguimientoSystem,
+            user: seguimientoUser(textoActual, observaciones),
+            toolName: "registrar_revision",
+            toolDescription: "Registra, para cada observación de la lista, si el cambio del autor la resolvió.",
+            inputSchema: seguimientoSchema,
+            strict: true,
+            maxTokens: 6000,
+            timeoutMs: 120_000,
+          });
 
     const porClave = new Map(observaciones.map((o) => [o.clave, o]));
     const ahora = new Date().toISOString();
@@ -216,13 +224,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         revisadoEn: ahora,
       });
     }
-    if (nuevos.length === 0) {
+    if (observaciones.length > 0 && nuevos.length === 0) {
       throw new Error("La revisión no devolvió resultados válidos. No se guardó nada; intenta de nuevo.");
     }
 
     const seguimiento = await obtenerSeguimiento(id);
     for (const n of nuevos) seguimiento.resultados[n.clave] = n;
-    seguimiento.rondas.push({ fecha: ahora, revisados: nuevos.length });
+    if (nuevos.length > 0) seguimiento.rondas.push({ fecha: ahora, revisados: nuevos.length });
 
     // La lista de la versión nueva: cada observación con su estado. Las revisadas ahora toman el resultado nuevo;
     // las que el modelo no devolvió quedan pendientes y se pueden volver a revisar desde la versión nueva.

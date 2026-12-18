@@ -558,7 +558,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   /** Revisa solo las observaciones que cambiaste desde la última revisión. Nunca agrega observaciones nuevas. */
   async function revisarCambios() {
     const observaciones = Object.values(estados).flatMap((e) => (e.tipo === "por_revisar" ? [e.observacion] : []));
-    if (observaciones.length === 0 || revisando) return;
+    if (revisando || (observaciones.length === 0 && igualAlAnalizado)) return;
     setRevisando(true);
     setAvisoRevision(null);
     try {
@@ -797,7 +797,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           <button disabled={igualAlAnalizado || guardando || revisando} onClick={analizarVersionNueva}>
             Revisión completa
           </button>
-          <button className="primary" disabled={conteo.porRevisar === 0 || revisando} onClick={revisarCambios}>
+          <button
+            className="primary"
+            disabled={(conteo.porRevisar === 0 && igualAlAnalizado) || revisando}
+            onClick={revisarCambios}
+          >
             {revisando ? "Revisando..." : "Revisar mis cambios"}
           </button>
         </div>
@@ -806,7 +810,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
             ? "Revisar mis cambios mira solo las observaciones que tocaste, no agrega nuevas y guarda tu texto como versión nueva (unos US$0,05 a 0,15)."
             : igualAlAnalizado
             ? "Todavía no cambiaste nada del texto analizado."
-            : "No hay cambios nuevos que revisar. La revisión completa analiza todo desde cero (unos US$0,50 a 0,60)."}
+            : "Lo que cambiaste ya está revisado: «Revisar mis cambios» solo guarda tu texto como versión nueva, sin costo."}
         </span>
         {avisoRevision && <p className="warning-note">{avisoRevision}</p>}
         {aviso && <p className="warning-note">{aviso}</p>}
