@@ -99,7 +99,6 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const [guardadoEn, setGuardadoEn] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
-  const [lineasUnidas, setLineasUnidas] = useState(0);
   const [recuperado, setRecuperado] = useState(false);
 
   // Dónde está cada frase marcada en el texto de ahora. Se ubican buscando la cita la primera vez; después se
@@ -158,7 +157,6 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         setGuardadoTexto(partida ?? "");
         guardadoRef.current = partida ?? "";
         setGuardadoEn(servidor !== null && partida !== null ? servidorEn : null);
-        setLineasUnidas(base.unidos);
         await cargarMejora();
       } catch (e) {
         setError(e instanceof Error ? e.message : "No se pudo abrir MejoraLab.");
@@ -479,7 +477,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           className="badge-link"
           style={{ marginLeft: "auto" }}
         >
-          Ver el reporte de esta versión (se abre en otra pestaña)
+          Ver el reporte de esta versión
         </a>
       </div>
 
@@ -491,12 +489,6 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       {recuperado && (
         <p className="warning-note">
           Recuperé cambios que habías hecho en este navegador y que no habían llegado a guardarse. Ya están en el texto.
-        </p>
-      )}
-      {lineasUnidas > 0 && (
-        <p className="loading" style={{ fontSize: "0.85rem" }}>
-          Ordené los párrafos: uní {lineasUnidas} {lineasUnidas === 1 ? "línea que estaba cortada" : "líneas que estaban cortadas"}{" "}
-          y dejé una línea en blanco entre párrafo y párrafo.
         </p>
       )}
       {!registro.mapa && (
