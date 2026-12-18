@@ -109,12 +109,26 @@ export default function Biblioteca() {
       .catch(() => {});
   }, []);
 
+  // De más a menos reciente según cuándo se analizó (dic 2026, pedido de Moisés). Antes se ordenaba por la fecha de
+  // publicación, que es un campo escrito a mano y a veces no se reconoce como fecha: eso desordenaba la lista.
   const gruposAnalisis = useMemo(
-    () => (analisis ? agruparPorMes(analisis, (item) => monthKeyDe(item.metaFecha, item.creadoEn)) : []),
+    () =>
+      analisis
+        ? agruparPorMes(
+            [...analisis].sort((x, y) => Date.parse(y.creadoEn) - Date.parse(x.creadoEn)),
+            (item) => monthKeyDe(undefined, item.creadoEn)
+          )
+        : [],
     [analisis]
   );
   const gruposComparaciones = useMemo(
-    () => (comparaciones ? agruparPorMes(comparaciones, (item) => monthKeyDe(undefined, item.creadoEn)) : []),
+    () =>
+      comparaciones
+        ? agruparPorMes(
+            [...comparaciones].sort((x, y) => Date.parse(y.creadoEn) - Date.parse(x.creadoEn)),
+            (item) => monthKeyDe(undefined, item.creadoEn)
+          )
+        : [],
     [comparaciones]
   );
   const grupos = tab === "analisis" ? gruposAnalisis : gruposComparaciones;
