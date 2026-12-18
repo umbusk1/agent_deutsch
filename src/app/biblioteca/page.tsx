@@ -400,10 +400,10 @@ export default function Biblioteca() {
                     <Link href={`/analisis/${item.id}`}>
                       <button>Ver reporte</button>
                     </Link>
-                    {/* Taller de mejora (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
+                    {/* MejoraLab (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
                     {puedeMejorar(item) && (
-                      <Link href={`/analisis/${item.id}/taller`} title="Corregir el texto con sus puntos flojos a la vista">
-                        <button>Taller</button>
+                      <Link href={`/analisis/${item.id}/mejoralab`} title="Corregir el texto con sus puntos flojos a la vista">
+                        <button>MejoraLab</button>
                       </Link>
                     )}
                     {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}

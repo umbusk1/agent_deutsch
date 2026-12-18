@@ -4,7 +4,7 @@
 // Sin imports de servidor: lo usa la página del Taller en el navegador.
 
 import { eslabonMasDebil } from "./mapa";
-import { etiquetaAfirmacion, limpiarCodigos } from "./codigos";
+import { etiquetaAfirmacion, inicioDeFrase, limpiarCodigos } from "./codigos";
 import type {
   EslabonDebil,
   MapaDependencias,
@@ -49,8 +49,12 @@ export type PuntoFlojo = {
   cita: string;
   /** Otras frases que también valen para ubicar el punto (por ejemplo, el arreglo ya aplicado). */
   citasAlternativas: string[];
-  /** Por qué está flojo, en palabras para el lector. */
+  /** Qué falla, en una o dos frases simples y fijas por tipo de punto (lo primero que se lee en la tarjeta). */
+  resumen: string;
+  /** Por qué está flojo en este texto, tal como lo dijo el análisis. */
   porQue: string;
+  /** true si porQue trae jerga del análisis (piezas, variantes): se muestra solo en "Ver el detalle". */
+  porQueTecnico: boolean;
   /** Lo que propone el mapa, si propone algo. */
   sugerencia: string | null;
   /** Línea extra de contexto (la pieza que falta, cómo ponerlo a prueba...). */
@@ -101,7 +105,11 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
         titulo: parcial ? "Explicación parcialmente firme" : "Explicación frágil",
         cita: h.cita,
         citasAlternativas: aplicado ? [aplicado] : [],
+        resumen: parcial
+          ? "Parte de esta explicación está bien atada a lo que el texto muestra, pero otra parte se podría cambiar por otra idea y el texto convencería igual."
+          : "Esta explicación se podría cambiar por otra distinta y el texto convencería igual. Conviene atarla mejor a lo que el texto muestra.",
         porQue: limpio(h.razonFragil),
+        porQueTecnico: true,
         sugerencia: null,
         detalle: h.limitadoPorMapa
           ? "Ojo: «Probar mi arreglo» pone a prueba la explicación, no el mapa. Si el problema es el paso flojo del mapa, eso se comprueba al analizar la versión nueva."
@@ -117,7 +125,10 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
         titulo: "Pasaje que cierra el argumento",
         cita: h.cita,
         citasAlternativas: aplicado ? [aplicado] : [],
+        resumen:
+          "Este pasaje convence más por el tono que por las razones: si se le quita el tono, dice poco. Prueba a decirlo con razones.",
         porQue: limpio(h.razonDespojo),
+        porQueTecnico: true,
         sugerencia: null,
         detalle:
           oraciones.length > 0
@@ -144,12 +155,15 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
     puntos.push({
       clave: `suelto:${a.id}`,
       clase: "suelto",
-      titulo: `Detalle suelto (${etiquetaAfirmacion(a.id)})`,
+      titulo: "Detalle suelto",
       cita: a.cita,
       citasAlternativas: [],
-      porQue: limpio(d.razon) || "Ninguna otra afirmación la necesita y no lleva a lo que el texto quiere explicar.",
+      resumen:
+        "Esta frase no sostiene a ninguna otra ni lleva a la conclusión: si se quitara, el argumento quedaría igual. Úsala para algo o quítala.",
+      porQue: limpio(d.razon),
+      porQueTecnico: false,
       sugerencia: sugerencia(`detalle suelto ${a.id}`),
-      detalle: `Dice: ${frase(a.enunciado)}`,
+      detalle: `En el mapa del reporte es la ${etiquetaAfirmacion(a.id).toLowerCase()}.`,
       revisarPrimero: false,
       hallazgo: null,
     });
@@ -161,12 +175,16 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
     puntos.push({
       clave: `salto:${s.id}`,
       clase: "salto",
-      titulo: `Salto antes de la ${etiquetaAfirmacion(a.id).toLowerCase()}`,
+      titulo: "Falta un paso",
       cita: a.cita,
       citasAlternativas: [],
+      resumen: s.piezaFaltante
+        ? `El texto llega a esta frase sin decir algo que se necesita antes. Falta decir: ${frase(s.piezaFaltante)}`
+        : "El texto llega a esta frase sin decir algo que se necesita antes.",
       porQue: limpio(s.razon),
+      porQueTecnico: false,
       sugerencia: sugerencia(`salto antes de ${a.id}`),
-      detalle: s.piezaFaltante ? `Falta decir: ${frase(s.piezaFaltante)}` : null,
+      detalle: `En el mapa del reporte es el salto antes de la ${etiquetaAfirmacion(a.id).toLowerCase()}.`,
       revisarPrimero: esMismoEslabon(debil, "salto", "", a.id),
       hallazgo: null,
     });
@@ -175,7 +193,11 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
   // Pasos flojos: las flechas flojas y los eslabones sin razón o de solo datos, una sola tarjeta por flecha.
   const pasos = new Map<string, PuntoFlojo>();
   const nombrePaso = (desde: string, hacia: string) =>
-    `de la ${etiquetaAfirmacion(desde).toLowerCase()} a la ${etiquetaAfirmacion(hacia).toLowerCase()}`;
+    `En el mapa del reporte es el paso de la ${etiquetaAfirmacion(desde).toLowerCase()} a la ${etiquetaAfirmacion(hacia).toLowerCase()}.`;
+  const vieneDe = (desde: string) => {
+    const c = porId.get(desde)?.cita;
+    return c ? `Viene de la frase «${inicioDeFrase(c, 12)}».` : "";
+  };
   for (const e of mapa.eslabones ?? []) {
     if (e.tipo === "explicada") continue;
     const a = porId.get(e.hacia);
@@ -184,15 +206,19 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
     pasos.set(clave, {
       clave: `paso:${clave}`,
       clase: "paso",
-      titulo:
-        e.tipo === "sin_razon"
-          ? `Paso sin razón, ${nombrePaso(e.desde, e.hacia)}`
-          : `Paso apoyado solo en datos, ${nombrePaso(e.desde, e.hacia)}`,
+      titulo: e.tipo === "sin_razon" ? "Paso sin razón" : "Paso apoyado solo en datos",
       cita: a.cita,
       citasAlternativas: [],
+      resumen:
+        e.tipo === "sin_razon"
+          ? `El texto llega a esta frase desde otra sin decir por qué una lleva a la otra. ${vieneDe(e.desde)}`.trim()
+          : `El texto llega a esta frase apoyado solo en datos, sin explicar por qué esos datos la sostienen. ${vieneDe(e.desde)}`.trim(),
       porQue: limpio(e.razon),
+      porQueTecnico: false,
       sugerencia: sugerencia(`eslabon ${e.desde}-${e.hacia}`) ?? sugerencia(`flecha ${e.desde}-${e.hacia}`),
-      detalle: e.comoProbarla ? `Cómo ponerlo a prueba: ${frase(e.comoProbarla)}` : null,
+      detalle: [nombrePaso(e.desde, e.hacia), e.comoProbarla ? `Cómo ponerlo a prueba: ${frase(e.comoProbarla)}` : ""]
+        .filter(Boolean)
+        .join(" "),
       revisarPrimero: esMismoEslabon(debil, "paso", e.desde, e.hacia),
       hallazgo: null,
     });
@@ -211,12 +237,14 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
     pasos.set(clave, {
       clave: `paso:${clave}`,
       clase: "paso",
-      titulo: `Flecha floja, ${nombrePaso(f.desde, f.hacia)}`,
+      titulo: "Unión floja",
       cita: a.cita,
       citasAlternativas: [],
-      porQue: "El texto une estas dos afirmaciones, pero la primera se podría cambiar y la segunda seguiría en pie.",
+      resumen: `El texto une esta frase con otra, pero la otra se podría cambiar y esta seguiría en pie. ${vieneDe(f.desde)}`.trim(),
+      porQue: "",
+      porQueTecnico: false,
       sugerencia: sugerencia(`flecha ${f.desde}-${f.hacia}`),
-      detalle: ejemplo,
+      detalle: [nombrePaso(f.desde, f.hacia), ejemplo].filter(Boolean).join(" "),
       revisarPrimero: esMismoEslabon(debil, "paso", f.desde, f.hacia),
       hallazgo: null,
     });
@@ -226,18 +254,111 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
   return puntos;
 }
 
-/** Dónde está un punto en el borrador: la primera aparición de su cita (o de una alternativa), o null. */
-export function ubicarPunto(texto: string, punto: PuntoFlojo): { inicio: number; fin: number } | null {
-  for (const c of [punto.cita, ...punto.citasAlternativas]) {
-    const t = c?.trim();
-    if (!t) continue;
-    const i = texto.indexOf(t);
-    if (i !== -1) return { inicio: i, fin: i + t.length };
+// ---------------------------------------------------------------------------------------------------------
+// Buscar una frase del análisis en el borrador. Las citas del análisis no siempre son idénticas al texto:
+// traen espacios donde el texto tiene saltos de línea, comillas de otro tipo, o juntan dos trozos con «…».
+// Por eso se compara una versión "normalizada" (espacios seguidos = uno, minúsculas, comillas y guiones
+// unificados) y se traduce la posición de vuelta al texto real.
+// ---------------------------------------------------------------------------------------------------------
+
+const EQUIVALENTES: Record<string, string> = {
+  "“": '"', "”": '"', "«": '"', "»": '"', "„": '"',
+  "‘": "'", "’": "'", "‚": "'",
+  "—": "-", "–": "-", "‐": "-",
+};
+
+/** Texto normalizado y, para cada letra suya, su posición en el texto original. */
+function normalizarConMapa(s: string): { norm: string; pos: number[] } {
+  let norm = "";
+  const pos: number[] = [];
+  let espacio = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (/\s/.test(c)) {
+      if (!espacio && norm.length > 0) {
+        norm += " ";
+        pos.push(i);
+      }
+      espacio = true;
+      continue;
+    }
+    espacio = false;
+    const eq = EQUIVALENTES[c] ?? c;
+    const min = eq.toLowerCase();
+    norm += min.length === 1 ? min : eq;
+    pos.push(i);
+  }
+  return { norm, pos };
+}
+
+function normalizar(s: string): string {
+  return normalizarConMapa(s).norm.trim();
+}
+
+/** Trozos buscables de una cita: sin comillas de los bordes y partida donde trae «…» o "...". */
+function trozosDeCita(cita: string): string[] {
+  return cita
+    .split(/…|\.\.\./)
+    .map((t) => normalizar(t).replace(/^["'\s]+|["'\s]+$/g, ""))
+    .filter((t) => t.length >= 6);
+}
+
+function contar(haystack: string, aguja: string): number {
+  let n = 0;
+  let i = haystack.indexOf(aguja);
+  while (i !== -1) {
+    n++;
+    i = haystack.indexOf(aguja, i + 1);
+  }
+  return n;
+}
+
+export type UbicacionCita = { inicio: number; fin: number; veces: number };
+
+/**
+ * Busca una cita en el texto. Devuelve dónde empieza y termina (en el texto real) y cuántas veces aparece su primer
+ * trozo. Si la cita junta varios trozos con «…», la marca va del primero al último. Si el primer trozo no aparece
+ * entero, prueba con sus primeras y luego sus últimas 8 palabras (el análisis a veces retoca una palabra).
+ */
+export function buscarCita(texto: string, cita: string | undefined | null): UbicacionCita | null {
+  if (!cita?.trim()) return null;
+  const trozos = trozosDeCita(cita);
+  if (trozos.length === 0) return null;
+  const { norm, pos } = normalizarConMapa(texto);
+  const real = (desde: number, largo: number) => ({ inicio: pos[desde], fin: pos[desde + largo - 1] + 1 });
+
+  const intentos = [trozos[0]];
+  const palabras = trozos[0].split(" ");
+  if (palabras.length > 10) {
+    intentos.push(palabras.slice(0, 8).join(" "), palabras.slice(-8).join(" "));
+  }
+  for (const aguja of intentos) {
+    const i = norm.indexOf(aguja);
+    if (i === -1) continue;
+    const primero = real(i, aguja.length);
+    let fin = primero.fin;
+    if (aguja === trozos[0] && trozos.length > 1) {
+      const ultimo = trozos[trozos.length - 1];
+      const j = norm.indexOf(ultimo, i + aguja.length);
+      // Solo si el último trozo está cerca (unas dos líneas): si los trozos están lejos, marcar todo lo de en medio
+      // abarcaría párrafos enteros que no son la explicación, y "Pasar al texto" los borraría. Basta el primero.
+      if (j !== -1 && j - (i + aguja.length) <= 300) fin = real(j, ultimo.length).fin;
+    }
+    return { inicio: primero.inicio, fin, veces: contar(norm, aguja) };
   }
   return null;
 }
 
-/** Ordena los puntos por su lugar en el borrador; los que ya no se encuentran van al final, en su orden. */
+/** Dónde está un punto en el borrador: su cita o, si no, una alternativa (el arreglo ya aplicado). */
+export function ubicarPunto(texto: string, punto: PuntoFlojo): { inicio: number; fin: number } | null {
+  for (const c of [punto.cita, ...punto.citasAlternativas]) {
+    const u = buscarCita(texto, c);
+    if (u) return { inicio: u.inicio, fin: u.fin };
+  }
+  return null;
+}
+
+/** Ordena los puntos por su lugar en el borrador; los que no se encuentran van al final, en su orden. */
 export function ordenarPorPosicion(texto: string, puntos: PuntoFlojo[]): PuntoFlojo[] {
   const conPos = puntos.map((p, i) => ({ p, i, pos: ubicarPunto(texto, p)?.inicio ?? Number.POSITIVE_INFINITY }));
   conPos.sort((a, b) => a.pos - b.pos || a.i - b.i);
@@ -245,15 +366,32 @@ export function ordenarPorPosicion(texto: string, puntos: PuntoFlojo[]): PuntoFl
 }
 
 /** Reemplaza una frase del borrador por el arreglo. Busca primero la frase original y después el arreglo que ya
- * estaba aplicado; si no la encuentra exactamente una vez, devuelve null (no se adivina dónde va). */
+ * estaba aplicado; si la frase aparece más de una vez o no aparece, devuelve null (no se adivina dónde va). */
 export function reemplazarEnBorrador(texto: string, candidatas: string[], nuevo: string): string | null {
   for (const c of candidatas) {
-    const t = c?.trim();
-    if (!t) continue;
-    const i = texto.indexOf(t);
-    if (i === -1) continue;
-    if (texto.indexOf(t, i + 1) !== -1) return null;
-    return texto.slice(0, i) + nuevo.trim() + texto.slice(i + t.length);
+    const u = buscarCita(texto, c);
+    if (!u) continue;
+    if (u.veces > 1) return null;
+    return texto.slice(0, u.inicio) + nuevo.trim() + texto.slice(u.fin);
   }
   return null;
+}
+
+/**
+ * Une los saltos de línea que cortan una frase por la mitad (texto pegado de un PDF o de una página web):
+ * un salto que viene después de algo que no cierra la frase y antes de una minúscula se cambia por un espacio.
+ * Los saltos entre párrafos y antes de un título (que empieza con mayúscula) se dejan como están.
+ */
+export function unirCortesDeLinea(texto: string): { texto: string; unidos: number } {
+  let unidos = 0;
+  const nuevo = texto.replace(/([^\s.!?:;»”")\]])[ \t]*\r?\n[ \t]*(?=[a-záéíóúüñ])/g, (_m, antes: string) => {
+    unidos++;
+    return `${antes} `;
+  });
+  return { texto: nuevo, unidos };
+}
+
+/** true si dos textos solo difieren en espacios y saltos de línea. */
+export function mismoTextoSalvoEspacios(a: string, b: string): boolean {
+  return a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 }

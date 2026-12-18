@@ -242,7 +242,7 @@ export default function Home() {
         setVersionDeId(idVersion);
         setVersionTextoBase(data.texto);
         setTexto(data.texto);
-        // Si viene del Taller de mejora, parte del borrador guardado allí (Sprint 5).
+        // Si viene de MejoraLab, parte del borrador guardado allí (Sprint 5).
         fetch(`/api/analisis/${idVersion}/taller`)
           .then((res) => res.json())
           .then((t) => {
@@ -1939,9 +1939,9 @@ export default function Home() {
             {versionDeId && guardadoId && (
               <button
                 className="primary"
-                onClick={() => router.push(`/analisis/${guardadoId}/taller#cambios`)}
+                onClick={() => router.push(`/analisis/${guardadoId}/mejoralab#cambios`)}
               >
-                Ver qué cambió, en el taller
+                Ver qué cambió, en MejoraLab
                 {guardadoVersionNumero ? ` (versión ${guardadoVersionNumero})` : ""}
               </button>
             )}

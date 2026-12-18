@@ -919,11 +919,19 @@ button:disabled {
 }
 
 /* ---------------------------------------------------------------------------------------------------------
-   Taller de mejora (Sprint 5): editor con los puntos flojos marcados a la izquierda y la lista de puntos a la
-   derecha. Ver src/app/analisis/[id]/taller/page.tsx y src/components/taller/.
+   MejoraLab (Sprint 5): una sola mesa de trabajo con dos columnas y el scroll normal del navegador. A la
+   izquierda, las tarjetas de los puntos flojos, cada una a la altura de su frase (como comentarios al margen);
+   a la derecha, el texto que se corrige. Ver src/app/analisis/[id]/mejoralab/page.tsx y src/components/taller/.
    --------------------------------------------------------------------------------------------------------- */
 .taller-container {
   max-width: 1200px;
+}
+
+.mlab-encabezado {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
 }
 
 .taller-versiones {
@@ -935,64 +943,70 @@ button:disabled {
   font-size: 0.85rem;
 }
 
-.taller-leyenda {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  font-size: 0.8rem;
-  color: var(--muted);
-  margin: 0.75rem 0;
-}
-
-.taller-leyenda mark {
-  padding: 0 0.3rem;
-  border-radius: 3px;
-  color: var(--foreground);
-}
-
-.taller-columnas {
+/* La mesa: margen de comentarios a la izquierda, texto a la derecha. */
+.mlab-mesa {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.5fr);
   gap: 1.25rem;
   align-items: start;
+  margin-top: 1rem;
 }
 
+/* Las tarjetas se colocan con "top" desde el código (page.tsx, acomodar()). */
+.mlab-margen {
+  position: relative;
+}
+
+.mlab-tarjeta {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transition: top 0.15s ease;
+}
+
+/* En pantallas angostas queda una sola columna: las tarjetas arriba, en orden, y el texto debajo. */
 @media (max-width: 900px) {
-  .taller-columnas {
+  .mlab-mesa {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.taller-puntos {
-  position: sticky;
-  top: 4.5rem;
-  max-height: calc(100vh - 6rem);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-right: 0.25rem;
-}
-
-@media (max-width: 900px) {
-  .taller-puntos {
-    position: relative;
-    top: 0;
-    max-height: none;
+  .mlab-margen {
+    min-height: 0 !important;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
   }
+  .mlab-tarjeta {
+    position: static;
+    top: auto !important;
+  }
+}
+
+.mlab-sin-lugar {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin: 1rem 0;
+}
+
+.mlab-sin-lugar-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.6rem;
+  align-items: start;
 }
 
 .taller-punto {
   border: 1px solid var(--border);
   border-left-width: 4px;
   border-radius: 8px;
-  padding: 0.75rem 0.85rem;
+  padding: 0.55rem 0.7rem;
   background: var(--card);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 
 .taller-punto.activa {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  z-index: 2;
 }
 
 .taller-punto.punto-explicacion { border-left-color: var(--danger); }
@@ -1000,6 +1014,39 @@ button:disabled {
 .taller-punto.punto-salto { border-left-color: var(--warning); }
 .taller-punto.punto-paso { border-left-color: color-mix(in srgb, var(--warning) 60%, var(--danger)); }
 .taller-punto.punto-suelto { border-left-color: var(--muted); }
+
+/* La parte que siempre se ve: título y resumen. Toda ella es un botón que abre o cierra la tarjeta. */
+.mlab-tarjeta-cabeza {
+  all: unset;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.mlab-tarjeta-cabeza:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.mlab-resumen {
+  display: block;
+  margin-top: 0.3rem;
+  line-height: 1.45;
+}
+
+.mlab-resumen-corto {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--muted);
+}
+
+.mlab-tarjeta-cuerpo p {
+  margin: 0.5rem 0;
+}
 
 .badge-explicacion { color: var(--danger); border-color: var(--danger); }
 .badge-pasaje { color: var(--accent); border-color: var(--accent); }
@@ -1031,6 +1078,45 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+}
+
+/* Ventana de Ayuda. */
+.mlab-ayuda {
+  max-width: 560px;
+  width: calc(100% - 2rem);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.25rem 1.4rem;
+  background: var(--card);
+  color: var(--foreground);
+  line-height: 1.55;
+}
+
+.mlab-ayuda::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+
+.mlab-ayuda ol {
+  padding-left: 1.2rem;
+}
+
+.mlab-ayuda li {
+  margin-bottom: 0.5rem;
+}
+
+.mlab-ayuda-colores {
+  list-style: none;
+  padding: 0;
+  font-size: 0.88rem;
+}
+
+.mlab-ayuda-colores li {
+  margin-bottom: 0.35rem;
+}
+
+.mlab-ayuda-colores mark {
+  border-radius: 3px;
+  margin-right: 0.4rem;
 }
 
 /* Editor con marcas: un fondo con el mismo texto (invisible) y las marcas de color, y encima el textarea
@@ -1079,13 +1165,29 @@ button:disabled {
   border-radius: 3px;
 }
 
-.marca-explicacion { background: color-mix(in srgb, var(--danger) 18%, transparent); }
-.marca-pasaje { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.marca-salto { background: color-mix(in srgb, var(--warning) 22%, transparent); }
-.marca-paso { background: color-mix(in srgb, var(--warning) 14%, transparent); text-decoration: underline wavy color-mix(in srgb, var(--warning) 70%, transparent); }
-.marca-suelto { background: color-mix(in srgb, var(--muted) 18%, transparent); }
+/* Colores más fuertes que en la primera prueba, con una línea abajo, para que se vean también en modo oscuro. */
+.marca-explicacion {
+  background: color-mix(in srgb, var(--danger) 30%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--danger) 85%, transparent);
+}
+.marca-pasaje {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 85%, transparent);
+}
+.marca-salto {
+  background: color-mix(in srgb, var(--warning) 32%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--warning) 85%, transparent);
+}
+.marca-paso {
+  background: color-mix(in srgb, var(--warning) 22%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--warning) 60%, var(--danger));
+}
+.marca-suelto {
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--muted) 85%, transparent);
+}
 
 .editor-marcado-fondo mark.marca-activa {
-  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
 }

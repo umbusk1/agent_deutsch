@@ -8,6 +8,8 @@ export type Marca = { clave: string; clase: ClasePunto; inicio: number; fin: num
 export type EditorMarcadoHandle = {
   /** Lleva la vista a la marca de un punto y selecciona su frase en el texto. */
   ubicar: (clave: string) => boolean;
+  /** Altura (en píxeles, desde el borde de arriba del editor) donde empieza la frase de cada punto. */
+  alturas: () => Record<string, number>;
 };
 
 type Props = {
@@ -57,11 +59,18 @@ export const EditorMarcado = forwardRef<EditorMarcadoHandle, Props>(function Edi
   const fondoRef = useRef<HTMLDivElement>(null);
   const tramos = useMemo(() => tramosDe(valor, marcas, activa), [valor, marcas, activa]);
 
+  // La caja crece con el texto. Se mide de nuevo cuando cambia el texto y cuando cambia el ancho de la ventana
+  // (con otro ancho, las líneas se parten distinto y el texto ocupa más o menos alto).
   useLayoutEffect(() => {
     const el = areaRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight + 2}px`;
+    const medir = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight + 2}px`;
+    };
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
   }, [valor]);
 
   useImperativeHandle(ref, () => ({
@@ -74,6 +83,17 @@ export const EditorMarcado = forwardRef<EditorMarcadoHandle, Props>(function Edi
       area.focus({ preventScroll: true });
       area.setSelectionRange(m.inicio, m.fin);
       return true;
+    },
+    alturas() {
+      const fondo = fondoRef.current;
+      const res: Record<string, number> = {};
+      if (!fondo) return res;
+      for (const m of marcas) {
+        // Cada tramo lleva data-desde, y toda marca empieza justo donde empieza un tramo.
+        const el = fondo.querySelector<HTMLElement>(`[data-desde="${m.inicio}"]`);
+        if (el) res[m.clave] = el.offsetTop;
+      }
+      return res;
     },
   }));
 
@@ -94,13 +114,15 @@ export const EditorMarcado = forwardRef<EditorMarcadoHandle, Props>(function Edi
           t.marca ? (
             <mark
               key={t.desde}
-              data-desde={t.marca.inicio === t.desde ? t.desde : undefined}
+              data-desde={t.desde}
               className={`marca-${t.marca.clase}${t.activa ? " marca-activa" : ""}`}
             >
               {valor.slice(t.desde, t.hasta)}
             </mark>
           ) : (
-            <span key={t.desde}>{valor.slice(t.desde, t.hasta)}</span>
+            <span key={t.desde} data-desde={t.desde}>
+              {valor.slice(t.desde, t.hasta)}
+            </span>
           )
         )}
         {/* Un salto de línea al final no ocupa espacio si no lleva algo detrás. */}
