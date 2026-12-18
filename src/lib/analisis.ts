@@ -17,6 +17,7 @@ import { findUser } from "./users";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "./mejora";
 import { tieneCambioAplicado } from "./textoV2";
 import { esMejorable } from "./mejora-limites";
+import { contarEstados, type DatosVersionSeguimiento } from "./seguimiento-tipos";
 
 let redis: Redis | null = null;
 
@@ -93,6 +94,10 @@ export type AnalisisGuardado = {
   versionRaizId?: string;
   versionNumero?: number;
   versionAnteriorId?: string;
+  /** Solo en versiones creadas con «Revisar mis cambios» de MejoraLab (dic 2026): no son un análisis nuevo, sino
+   * el texto corregido con el estado de cada observación de la lista fija. Los datos del análisis (explicaciones,
+   * mapa...) son copia de la versión que sí se analizó completa, para que MejoraLab siga funcionando igual. */
+  seguimiento?: DatosVersionSeguimiento;
 };
 
 export type AnalisisResumen = {
@@ -122,6 +127,8 @@ export type AnalisisResumen = {
   editadoEn?: string;
   /** Solo para versiones 2 en adelante (ver AnalisisGuardado.versionNumero). */
   versionNumero?: number;
+  /** Solo en versiones de seguimiento: cuántas observaciones de la lista quedaron resueltas. */
+  seguimiento?: { resueltas: number; total: number };
 };
 
 export function iniciales(nombreCompleto: string | undefined, fallback: string): string {
@@ -271,9 +278,26 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
         editadoPor: r.editadoPor,
         editadoEn: r.editadoEn,
         ...(r.versionNumero !== undefined ? { versionNumero: r.versionNumero } : {}),
+        ...(r.seguimiento
+          ? {
+              seguimiento: {
+                resueltas: contarEstados(r.seguimiento.observaciones).resuelto,
+                total: r.seguimiento.observaciones.length,
+              },
+            }
+          : {}),
       };
     })
   );
+}
+
+/** Guarda una versión de seguimiento ya armada (ver la ruta de seguimiento de MejoraLab) y la pone en el índice
+ * de la Biblioteca, con el mismo criterio de orden que guardarAnalisis. */
+export async function guardarVersionSeguimiento(registro: AnalisisGuardado): Promise<void> {
+  await getRedis().set(analisisKey(registro.id), registro);
+  const fechaPublicacion = Date.parse(registro.metaFecha);
+  const score = Number.isNaN(fechaPublicacion) ? Date.parse(registro.creadoEn) : fechaPublicacion;
+  await getRedis().zadd(INDEX_KEY, { score, member: registro.id });
 }
 
 export async function obtenerAnalisis(id: string): Promise<AnalisisGuardado | null> {

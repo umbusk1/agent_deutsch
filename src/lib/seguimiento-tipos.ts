@@ -64,3 +64,68 @@ export function parrafoEn(texto: string, inicio: number, fin: number): { inicio:
 export function normalizarEspacios(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
+
+/** Estado de una observación dentro de una versión de seguimiento. "sin_cambios": el autor no la tocó todavía. */
+export type EstadoEnVersion = EstadoSeguimiento | "sin_cambios";
+
+export type ObservacionDeVersion = {
+  clave: string;
+  titulo: string;
+  resumen: string;
+  sugerencia: string | null;
+  fraseOriginal: string;
+  fraseActual: string;
+  estado: EstadoEnVersion;
+  comentario: string;
+  /** true si se revisó en la ronda que creó esta versión (las demás traen el estado de antes). */
+  revisadaAhora: boolean;
+};
+
+/** Lo que guarda una versión creada por «Revisar mis cambios» (dic 2026). No es un análisis nuevo: usa la lista
+ * fija de observaciones de la versión que sí se analizó completa (baseId), con el estado de cada una. */
+export type DatosVersionSeguimiento = {
+  baseId: string;
+  fecha: string;
+  observaciones: ObservacionDeVersion[];
+  /** La frase y el párrafo originales de cada observación, tal como los vio el análisis completo. */
+  originales: Record<string, { frase: string; parrafo: string }>;
+  /** Dónde está cada frase marcada en el texto de esta versión. */
+  rangos: Record<string, { inicio: number; fin: number }>;
+};
+
+export const ETIQUETAS_ESTADO_VERSION: Record<EstadoEnVersion, string> = {
+  ...ETIQUETAS_SEGUIMIENTO,
+  sin_cambios: "Sin cambios todavía",
+};
+
+export function contarEstados(observaciones: { estado: EstadoEnVersion }[]) {
+  const c = { resuelto: 0, a_medias: 0, pendiente: 0, sin_cambios: 0 };
+  for (const o of observaciones) c[o.estado]++;
+  return c;
+}
+
+/** El resultado de una versión de seguimiento en Markdown, para descargarlo. */
+export function reporteDeSeguimiento(numero: number, observaciones: ObservacionDeVersion[]): string {
+  const c = contarEstados(observaciones);
+  const total = observaciones.length;
+  const grupos: [EstadoEnVersion, string][] = [
+    ["resuelto", "Resueltas"],
+    ["a_medias", "A medias"],
+    ["pendiente", "Siguen pendientes"],
+    ["sin_cambios", "Sin cambios todavía"],
+  ];
+  const partes = [
+    `## Revisión de seguimiento (versión ${numero})`,
+    "",
+    `De las ${total} observaciones de la lista: ${c.resuelto} resueltas, ${c.a_medias} a medias, ${c.pendiente} pendientes y ${c.sin_cambios} sin cambios todavía.`,
+  ];
+  for (const [estado, titulo] of grupos) {
+    const lista = observaciones.filter((o) => o.estado === estado);
+    if (lista.length === 0) continue;
+    partes.push("", `### ${titulo}`, "");
+    for (const o of lista) {
+      partes.push(`- **${o.titulo}:** ${o.resumen}${o.comentario ? ` Revisión: ${o.comentario}` : ""}`);
+    }
+  }
+  return partes.join("\n");
+}

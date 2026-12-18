@@ -177,14 +177,20 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         if (sg && !sg.error && Array.isArray(sg.rondas)) setSeguimiento(sg as Seguimiento);
 
         const servidor = t.borrador?.texto ?? null;
-        const base = textoInicial(servidor ?? t.textoV2 ?? t.textoAnalizado, servidor !== null);
+        // Una versión de seguimiento ya trae el texto con sus párrafos tal como los dejaste: no se vuelven a ordenar.
+        const seg: AnalisisGuardado["seguimiento"] = a.seguimiento;
+        const base = textoInicial(servidor ?? t.textoV2 ?? t.textoAnalizado, servidor !== null || Boolean(seg));
         let inicial = base.texto;
         // Punto de partida "sin cambios": lo guardado en el servidor o, si no hay borrador, el texto de partida. Si
         // hubo que ordenar los párrafos de un borrador viejo, ese texto ordenado todavía no está guardado.
         let partida: string | null = servidor !== null && inicial !== servidor ? null : inicial;
         // Dónde quedó cada frase la última vez. Sirve solo si el texto es exactamente el que se guardó con ellos.
         let rangosIniciales: Record<string, Rango> =
-          servidor !== null && inicial === servidor ? rangosValidos(t.borrador?.rangos, inicial.length) : {};
+          servidor !== null && inicial === servidor
+            ? rangosValidos(t.borrador?.rangos, inicial.length)
+            : servidor === null && seg && inicial === t.textoAnalizado
+            ? rangosValidos(seg.rangos, inicial.length)
+            : {};
         // Si este navegador tiene una copia más nueva que la del servidor (por ejemplo, se cerró la página antes de
         // que llegara), se recupera y se guarda enseguida.
         const respaldo = leerRespaldo(id);
@@ -304,14 +310,28 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
 
   // El texto tal como lo vio el análisis, con los párrafos ordenados igual que el borrador: contra él se mide qué
   // cambió el autor.
-  const textoBase = useMemo(() => (datos ? textoInicial(datos.textoAnalizado).texto : ""), [datos]);
+  const datosSeguimiento = registro?.seguimiento ?? null;
+  const textoBase = useMemo(
+    () => (datos ? textoInicial(datos.textoAnalizado, Boolean(datosSeguimiento)).texto : ""),
+    [datos, datosSeguimiento]
+  );
+
+  /** Dónde estaba cada frase en el texto de partida de esta versión (en una versión de seguimiento, lo guardado). */
+  const rangoBase = useCallback(
+    (p: PuntoFlojo) => {
+      const guardado = datosSeguimiento?.rangos[p.clave];
+      if (guardado && guardado.fin <= textoBase.length) return guardado;
+      return ubicarPunto(textoBase, p);
+    },
+    [datosSeguimiento, textoBase]
+  );
 
   // Revisión de seguimiento: la lista de observaciones es la de esta corrida y no crece. Cada observación está sin
   // cambios (su párrafo sigue igual), ya revisada (y su párrafo no se volvió a tocar), o cambiada y por revisar.
   const estados = useMemo(() => {
     const res: Record<string, EstadoPunto> = {};
     for (const p of puntosBase) {
-      const rBase = ubicarPunto(textoBase, p);
+      const rBase = rangoBase(p);
       const r = rangosEfectivos[p.clave];
       if (!rBase || !r) {
         res[p.clave] = { tipo: "sin_base" };
@@ -343,8 +363,9 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
             resumen: p.resumen,
             porQue: p.porQue,
             sugerencia: p.sugerencia,
-            fraseOriginal: textoBase.slice(rBase.inicio, rBase.fin),
-            parrafoOriginal,
+            // Siempre la frase y el párrafo que vio el análisis completo, aunque esta sea una versión de seguimiento.
+            fraseOriginal: datosSeguimiento?.originales[p.clave]?.frase ?? textoBase.slice(rBase.inicio, rBase.fin),
+            parrafoOriginal: datosSeguimiento?.originales[p.clave]?.parrafo ?? parrafoOriginal,
             fraseActual,
             parrafoActual,
           },
@@ -352,7 +373,37 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       }
     }
     return res;
-  }, [puntosBase, textoBase, texto, rangosEfectivos, seguimiento]);
+  }, [puntosBase, textoBase, texto, rangosEfectivos, seguimiento, rangoBase, datosSeguimiento]);
+
+  /** La lista completa, con el estado de cada observación, para guardarla en la versión que crea la revisión. */
+  function listaParaVersion() {
+    const originales: Record<string, { frase: string; parrafo: string }> = {};
+    const lista = puntos.map((p) => {
+      const e = estados[p.clave];
+      const rBase = rangoBase(p);
+      const r = rangosEfectivos[p.clave];
+      const heredado = datosSeguimiento?.originales[p.clave];
+      if (heredado) originales[p.clave] = heredado;
+      else if (rBase) {
+        const pb = parrafoEn(textoBase, rBase.inicio, rBase.fin);
+        originales[p.clave] = {
+          frase: textoBase.slice(rBase.inicio, rBase.fin),
+          parrafo: textoBase.slice(pb.inicio, pb.fin),
+        };
+      }
+      return {
+        clave: p.clave,
+        titulo: p.titulo,
+        resumen: p.resumen,
+        sugerencia: p.sugerencia,
+        fraseOriginal: originales[p.clave]?.frase ?? p.cita,
+        fraseActual: r ? texto.slice(r.inicio, r.fin) : "",
+        estado: e?.tipo === "revisado" ? e.resultado.estado : e?.tipo === "por_revisar" ? "por_revisar" : "sin_cambios",
+        comentario: e?.tipo === "revisado" ? e.resultado.comentario : "",
+      };
+    });
+    return { lista, originales };
+  }
 
   const conteo = useMemo(() => {
     const c = { resuelto: 0, a_medias: 0, pendiente: 0, porRevisar: 0 };
@@ -515,10 +566,25 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       const res = await fetch(`/api/analisis/${id}/taller/seguimiento`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texto: textoRef.current, observaciones }),
+        body: JSON.stringify({
+          texto: textoRef.current,
+          observaciones,
+          ...listaParaVersion(),
+          rangos: rangosEfectivos,
+        }),
       });
-      const data = await leerSse<{ seguimiento: Seguimiento; faltaron?: string[]; consumo?: Consumo }>(res);
+      const data = await leerSse<{
+        seguimiento: Seguimiento;
+        faltaron?: string[];
+        consumo?: Consumo;
+        versionId?: string;
+      }>(res);
       setSeguimiento(data.seguimiento);
+      // La revisión dejó una versión nueva en la Biblioteca: se abre su resultado.
+      if (data.versionId) {
+        router.push(`/analisis/${data.versionId}`);
+        return;
+      }
       const revisadas = observaciones.length - (data.faltaron?.length ?? 0);
       const costo = data.consumo
         ? ` Costó unos US$${costoEstimadoUsd(data.consumo).toFixed(2).replace(".", ",")}.`
@@ -663,7 +729,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         </p>
       )}
 
-      {registro.versionAnteriorId && (
+      {registro.versionAnteriorId && !registro.seguimiento && (
         <details
           className="card"
           id="cambios"
@@ -737,7 +803,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         </div>
         <span className="loading" style={{ fontSize: "0.8rem" }}>
           {conteo.porRevisar > 0
-            ? "Revisar mis cambios mira solo las observaciones que tocaste y no agrega nuevas (unos US$0,05 a 0,15)."
+            ? "Revisar mis cambios mira solo las observaciones que tocaste, no agrega nuevas y guarda tu texto como versión nueva (unos US$0,05 a 0,15)."
             : igualAlAnalizado
             ? "Todavía no cambiaste nada del texto analizado."
             : "No hay cambios nuevos que revisar. La revisión completa analiza todo desde cero (unos US$0,50 a 0,60)."}

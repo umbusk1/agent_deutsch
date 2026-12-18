@@ -1,14 +1,21 @@
+import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { callTool } from "@/lib/anthropic";
-import { obtenerAnalisis } from "@/lib/analisis";
+import { guardarVersionSeguimiento, obtenerAnalisis, type AnalisisGuardado } from "@/lib/analisis";
+import { registrarVersion, resolverVersionNueva } from "@/lib/versiones";
+import { limpiarRangos } from "@/lib/taller";
 import { findUser } from "@/lib/users";
 import { crearRespuestaSse } from "@/lib/sse-stream";
+import { consumoEnCurso } from "@/lib/consumo-servidor";
 import { desbloquearTextoMejora, MEJORA_TEXTOS_LIMIT_SEMANAL } from "@/lib/usage";
 import { MAX_CARACTERES_BORRADOR } from "@/lib/taller";
 import { guardarSeguimiento, obtenerSeguimiento } from "@/lib/seguimiento";
 import { seguimientoSchema, seguimientoSystem, seguimientoUser } from "@/lib/prompts-seguimiento";
 import {
   MAX_OBSERVACIONES_POR_RONDA,
+  reporteDeSeguimiento,
+  type EstadoEnVersion,
+  type ObservacionDeVersion,
   type EstadoSeguimiento,
   type ObservacionParaRevisar,
   type ResultadoSeguimiento,
@@ -67,6 +74,47 @@ function limpiarObservaciones(valor: unknown): ObservacionParaRevisar[] {
   return res;
 }
 
+const ESTADOS_VERSION: (EstadoEnVersion | "por_revisar")[] = ["resuelto", "a_medias", "pendiente", "sin_cambios", "por_revisar"];
+
+type FilaLista = Omit<ObservacionDeVersion, "estado" | "revisadaAhora"> & { estado: EstadoEnVersion | "por_revisar" };
+
+/** La lista completa de observaciones tal como la ve la página, para guardarla en la versión nueva. */
+function limpiarLista(valor: unknown): FilaLista[] {
+  if (!Array.isArray(valor)) return [];
+  const vistas = new Set<string>();
+  const res: FilaLista[] = [];
+  for (const o of valor.slice(0, 200)) {
+    if (!o || typeof o !== "object") continue;
+    const r = o as Record<string, unknown>;
+    const clave = texto(r.clave).slice(0, 200);
+    if (!clave || vistas.has(clave)) continue;
+    vistas.add(clave);
+    const estado = ESTADOS_VERSION.includes(r.estado as EstadoEnVersion) ? (r.estado as FilaLista["estado"]) : "sin_cambios";
+    res.push({
+      clave,
+      titulo: texto(r.titulo),
+      resumen: texto(r.resumen),
+      sugerencia: texto(r.sugerencia) || null,
+      fraseOriginal: texto(r.fraseOriginal),
+      fraseActual: texto(r.fraseActual),
+      estado,
+      comentario: texto(r.comentario),
+    });
+  }
+  return res;
+}
+
+function limpiarOriginales(valor: unknown): Record<string, { frase: string; parrafo: string }> {
+  const res: Record<string, { frase: string; parrafo: string }> = {};
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)) return res;
+  for (const [clave, v] of Object.entries(valor as Record<string, unknown>).slice(0, 200)) {
+    if (!v || typeof v !== "object") continue;
+    const { frase, parrafo } = v as Record<string, unknown>;
+    res[clave.slice(0, 200)] = { frase: texto(frase), parrafo: texto(parrafo) };
+  }
+  return res;
+}
+
 /** Lo ya revisado de este análisis. No llama al modelo. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -94,7 +142,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if ("error" in cargado) return cargado.error;
   const { user } = cargado;
 
-  const body = (await request.json().catch(() => null)) as { texto?: unknown; observaciones?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as {
+    texto?: unknown;
+    observaciones?: unknown;
+    lista?: unknown;
+    originales?: unknown;
+    rangos?: unknown;
+  } | null;
   const textoActual = typeof body?.texto === "string" ? body.texto : "";
   if (!textoActual.trim()) return NextResponse.json({ error: "El texto está vacío." }, { status: 400 });
   if (textoActual.length > MAX_CARACTERES_BORRADOR) {
@@ -110,6 +164,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { status: 400 }
     );
   }
+
+  // Cada revisión deja una versión nueva del texto en la Biblioteca: mismas reglas que una versión analizada
+  // completa (solo el autor, tope de versiones salvo para admin). Se comprueba antes de gastar nada.
+  const resolucion = await resolverVersionNueva(id, user.username, user.role === "admin");
+  if (!resolucion.ok) return NextResponse.json({ error: resolucion.error }, { status: resolucion.status });
+  const { anterior, raizId, numero } = resolucion;
+  const lista = limpiarLista(body?.lista);
+  const originales = limpiarOriginales(body?.originales);
+  const rangos = limpiarRangos(body?.rangos, textoActual.length);
 
   // Mismo cupo que Mejora: un texto desbloqueado esta semana se puede revisar las veces que haga falta; los admin
   // no tocan el cupo.
@@ -160,8 +223,53 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const seguimiento = await obtenerSeguimiento(id);
     for (const n of nuevos) seguimiento.resultados[n.clave] = n;
     seguimiento.rondas.push({ fecha: ahora, revisados: nuevos.length });
-    await guardarSeguimiento(id, seguimiento);
-    // Las que el modelo no devolvió quedan como "cambiadas, sin revisar" y se pueden mandar otra vez.
-    enviar({ seguimiento, faltaron: [...porClave.keys()] });
+
+    // La lista de la versión nueva: cada observación con su estado. Las revisadas ahora toman el resultado nuevo;
+    // las que el modelo no devolvió quedan pendientes y se pueden volver a revisar desde la versión nueva.
+    const porClaveNuevo = new Map(nuevos.map((n) => [n.clave, n]));
+    const observacionesVersion: ObservacionDeVersion[] = lista.map((f) => {
+      const n = porClaveNuevo.get(f.clave);
+      if (n) return { ...f, estado: n.estado, comentario: n.comentario, revisadaAhora: true };
+      if (f.estado === "por_revisar") {
+        return {
+          ...f,
+          estado: "pendiente",
+          comentario: "No alcancé a revisarla esta vez; puedes volver a pulsar «Revisar mis cambios».",
+          revisadaAhora: false,
+        };
+      }
+      return { ...f, estado: f.estado, revisadaAhora: false };
+    });
+
+    // Copia del análisis de antes, sin lo que es propio de esa corrida (costo, supervisor, ediciones).
+    const segAnterior = anterior.seguimiento;
+    const datosDelAnalisis: Partial<AnalisisGuardado> = { ...anterior };
+    for (const campo of ["consumo", "supervision", "editadoPor", "editadoEn", "seguimiento"] as const) {
+      delete datosDelAnalisis[campo];
+    }
+    const version: AnalisisGuardado = {
+      ...(datosDelAnalisis as AnalisisGuardado),
+      id: randomUUID(),
+      creadoEn: ahora,
+      texto: textoActual,
+      reporte: reporteDeSeguimiento(numero, observacionesVersion),
+      tripletas: "",
+      ...(consumoEnCurso() ? { consumo: { pasos: [{ paso: "seguimiento", ...consumoEnCurso()! }] } } : {}),
+      versionRaizId: raizId,
+      versionNumero: numero,
+      versionAnteriorId: anterior.id,
+      seguimiento: {
+        baseId: segAnterior?.baseId ?? anterior.id,
+        fecha: ahora,
+        observaciones: observacionesVersion,
+        originales,
+        rangos,
+      },
+    };
+    await guardarVersionSeguimiento(version);
+    await registrarVersion(raizId, version.id);
+    // La versión nueva arranca con todo lo ya revisado, así MejoraLab muestra los mismos estados ahí.
+    await Promise.all([guardarSeguimiento(id, seguimiento), guardarSeguimiento(version.id, seguimiento)]);
+    enviar({ seguimiento, faltaron: [...porClave.keys()], versionId: version.id, versionNumero: numero });
   });
 }

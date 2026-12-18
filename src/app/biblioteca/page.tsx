@@ -410,7 +410,17 @@ export default function Biblioteca() {
                       {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
                       {item.problemasConExplicacion} con explicación
                     </span>
-                    {item.versionNumero && <span className="badge">Versión {item.versionNumero}</span>}
+                    {item.versionNumero && (
+                      <span className="badge">
+                        Versión {item.versionNumero}
+                        {item.seguimiento ? " · seguimiento" : ""}
+                      </span>
+                    )}
+                    {item.seguimiento && (
+                      <span className="badge">
+                        {item.seguimiento.resueltas} de {item.seguimiento.total} resueltas
+                      </span>
+                    )}
                     <Link href={`/analisis/${item.id}`}>
                       <button>Ver reporte</button>
                     </Link>

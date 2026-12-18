@@ -51,7 +51,8 @@ export function AyudaMejoraLab() {
           </li>
           <li>
             <strong>Después de corregir, pulsa «Revisar mis cambios».</strong> Mira solo las observaciones que
-            tocaste y te dice cuáles quedaron resueltas (cuesta unos centavos). No agrega observaciones nuevas: la
+            tocaste, te dice cuáles quedaron resueltas y guarda tu texto como versión nueva en la Biblioteca (cuesta
+            unos centavos). No agrega observaciones nuevas: la
             lista de la primera revisión es la única, así que solo puede achicarse.
           </li>
           <li>

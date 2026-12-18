@@ -14,6 +14,12 @@ export function medirConsumo<T>(acumulador: Consumo, fn: () => Promise<T>): Prom
   return almacen.run(acumulador, fn);
 }
 
+/** El consumo que se va sumando en la medición en curso (o null fuera de una). Copia, para guardarla. */
+export function consumoEnCurso(): Consumo | null {
+  const acc = almacen.getStore();
+  return acc ? { ...acc } : null;
+}
+
 export function nuevoAcumulador(): Consumo {
   return consumoVacio();
 }
