@@ -20,7 +20,7 @@ import { PruebaArreglo, type Cupo } from "@/components/taller/PruebaArreglo";
 import { CambiosDeVersion } from "@/components/taller/CambiosDeVersion";
 import { AyudaMejoraLab } from "@/components/taller/AyudaMejoraLab";
 import { leerSse } from "@/lib/leer-sse";
-import { costoEstimadoUsd, type Consumo } from "@/lib/consumo";
+import { costoDePasosUsd, costoEstimadoUsd, type Consumo } from "@/lib/consumo";
 import {
   ETIQUETAS_SEGUIMIENTO,
   normalizarEspacios,
@@ -139,6 +139,8 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const [cambiosAbiertos, setCambiosAbiertos] = useState(false);
   const [seguimiento, setSeguimiento] = useState<Seguimiento>({ rondas: [], resultados: {} });
   const [revisando, setRevisando] = useState(false);
+  // true si se llega aquí justo después de «Revisar mis cambios» (la revisión creó esta versión).
+  const [recienRevisada, setRecienRevisada] = useState(false);
   const [avisoRevision, setAvisoRevision] = useState<string | null>(null);
 
   const editorRef = useRef<EditorMarcadoHandle>(null);
@@ -166,6 +168,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         ]);
         // Llegar con #cambios (desde la antigua página de versiones o tras guardar una versión) abre la comparación.
         setCambiosAbiertos(window.location.hash === "#cambios");
+        setRecienRevisada(new URLSearchParams(window.location.search).has("revisada"));
         const a = await resA.json();
         if (a.error) throw new Error(a.error);
         const t: DatosTaller = await resT.json();
@@ -580,9 +583,9 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         versionId?: string;
       }>(res);
       setSeguimiento(data.seguimiento);
-      // La revisión dejó una versión nueva en la Biblioteca: se abre su resultado.
+      // La revisión dejó una versión nueva en la Biblioteca: se abre en MejoraLab, con el resultado en cada tarjeta.
       if (data.versionId) {
-        router.push(`/analisis/${data.versionId}`);
+        router.push(`/analisis/${data.versionId}/mejoralab?revisada=1`);
         return;
       }
       const revisadas = observaciones.length - (data.faltaron?.length ?? 0);
@@ -706,8 +709,8 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
 
       <p style={{ margin: "0.75rem 0" }}>
         {puntos.length === 0
-          ? "El análisis no encontró puntos flojos en este texto. Puedes corregirlo igual a la derecha."
-          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto flojo" : "puntos flojos"}. Esta lista es fija: corrige tu texto a la derecha y luego pulsa "Revisar mis cambios" para ver cuáles quedaron resueltos. Toca una tarjeta para abrirla. Todo se guarda solo mientras escribes.`}
+          ? "El análisis no encontró puntos de mejora en este texto. Puedes corregirlo igual a la derecha."
+          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto de mejora" : "puntos de mejora"}. Esta lista es fija: corrige tu texto a la derecha y luego pulsa "Revisar mis cambios" para ver cuáles quedaron resueltos. Toca una tarjeta para abrirla. Todo se guarda solo mientras escribes.`}
       </p>
       {puntos.length > 0 && (
         <p className="mlab-conteo">
@@ -717,6 +720,28 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           {conteo.porRevisar > 0 &&
             ` · ${conteo.porRevisar} ${conteo.porRevisar === 1 ? "cambio" : "cambios"} sin revisar`}
         </p>
+      )}
+      {registro.seguimiento && (
+        <div className="mlab-aviso-version">
+          <p style={{ margin: 0 }}>
+            {recienRevisada
+              ? `Listo: guardé tu texto como versión ${versionActual}. Revisé ${
+                  registro.seguimiento.observaciones.filter((o) => o.revisadaAhora).length
+                } ${
+                  registro.seguimiento.observaciones.filter((o) => o.revisadaAhora).length === 1
+                    ? "punto de mejora que cambiaste"
+                    : "puntos de mejora que cambiaste"
+                }${
+                  registro.consumo && registro.consumo.pasos.length > 0
+                    ? ` (costó unos US$${costoDePasosUsd(registro.consumo.pasos).toFixed(2).replace(".", ",")})`
+                    : ""
+                }.`
+              : `Esta es la versión ${versionActual}, guardada con una revisión de tus cambios (${hora(
+                  registro.seguimiento.fecha
+                )}).`}{" "}
+            Cada tarjeta muestra si tu cambio resolvió ese punto. Puedes seguir corrigiendo aquí: la lista es la misma.
+          </p>
+        </div>
       )}
       {recuperado && (
         <p className="warning-note">

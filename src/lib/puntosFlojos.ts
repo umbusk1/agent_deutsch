@@ -112,7 +112,7 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
         porQueTecnico: true,
         sugerencia: null,
         detalle: h.limitadoPorMapa
-          ? "Ojo: «Probar mi arreglo» pone a prueba la explicación, no el mapa. Si el problema es el paso flojo del mapa, eso se comprueba al analizar la versión nueva."
+          ? "Ojo: «Probar mi arreglo» pone a prueba la explicación, no el mapa. Si el problema es el paso del mapa que hay que reforzar, eso se comprueba con «Revisar mis cambios»."
           : null,
         revisarPrimero: false,
         hallazgo: h,
@@ -237,7 +237,7 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
     pasos.set(clave, {
       clave: `paso:${clave}`,
       clase: "paso",
-      titulo: "Unión floja",
+      titulo: "Unión por reforzar",
       cita: a.cita,
       citasAlternativas: [],
       resumen: `El texto une esta frase con otra, pero la otra se podría cambiar y esta seguiría en pie. ${vieneDe(f.desde)}`.trim(),

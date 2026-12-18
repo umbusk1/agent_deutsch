@@ -7,7 +7,7 @@ const COLORES: { clase: ClasePunto; nombre: string }[] = [
   { clase: "explicacion", nombre: "Explicación frágil o parcialmente firme" },
   { clase: "pasaje", nombre: "Pasaje que convence más por el tono que por las razones" },
   { clase: "salto", nombre: "Falta un paso antes de esta frase" },
-  { clase: "paso", nombre: "Paso sin razón o unión floja entre dos frases" },
+  { clase: "paso", nombre: "Paso sin razón o unión entre dos frases que hay que reforzar" },
   { clase: "suelto", nombre: "Detalle suelto: no sostiene nada" },
 ];
 
@@ -38,7 +38,7 @@ export function AyudaMejoraLab() {
             guarda solo mientras escribes.
           </li>
           <li>
-            <strong>Las frases en color son los puntos flojos.</strong> A la izquierda, a la misma altura, está la
+            <strong>Las frases en color son los puntos de mejora.</strong> A la izquierda, a la misma altura, está la
             tarjeta que explica cada uno. Si corriges una frase, su tarjeta la sigue.
           </li>
           <li>

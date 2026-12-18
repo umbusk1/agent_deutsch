@@ -426,7 +426,7 @@ export default function Biblioteca() {
                     </Link>
                     {/* MejoraLab (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
                     {puedeMejorar(item) && (
-                      <Link href={`/analisis/${item.id}/mejoralab`} title="Corregir el texto con sus puntos flojos a la vista">
+                      <Link href={`/analisis/${item.id}/mejoralab`} title="Corregir el texto con sus puntos de mejora a la vista">
                         <button>MejoraLab</button>
                       </Link>
                     )}
