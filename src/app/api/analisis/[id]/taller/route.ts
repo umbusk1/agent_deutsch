@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { obtenerAnalisis } from "@/lib/analisis";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "@/lib/mejora";
 import { ensamblarTextoV2 } from "@/lib/textoV2";
-import { guardarBorrador, obtenerBorrador, MAX_CARACTERES_BORRADOR } from "@/lib/taller";
+import { guardarBorrador, limpiarRangos, obtenerBorrador, MAX_CARACTERES_BORRADOR } from "@/lib/taller";
 import { listarVersiones } from "@/lib/versiones";
 import { findUser } from "@/lib/users";
 
@@ -85,7 +85,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: "El taller es solo para quien analizó este texto." }, { status: 403 });
     }
 
-    const body = (await request.json().catch(() => null)) as { texto?: unknown } | null;
+    const body = (await request.json().catch(() => null)) as { texto?: unknown; rangos?: unknown } | null;
     const texto = typeof body?.texto === "string" ? body.texto : "";
     if (!texto.trim()) {
       return NextResponse.json({ error: "El borrador está vacío." }, { status: 400 });
@@ -97,7 +97,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       );
     }
 
-    const borrador = await guardarBorrador(id, texto, user.username);
+    const borrador = await guardarBorrador(id, texto, user.username, limpiarRangos(body?.rangos, texto.length));
     return NextResponse.json({ borrador });
   } catch (error) {
     console.error(error);

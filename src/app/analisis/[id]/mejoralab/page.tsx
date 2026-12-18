@@ -19,11 +19,21 @@ import { EditorMarcado, type EditorMarcadoHandle, type Marca } from "@/component
 import { PruebaArreglo, type Cupo } from "@/components/taller/PruebaArreglo";
 import { CambiosDeVersion } from "@/components/taller/CambiosDeVersion";
 import { AyudaMejoraLab } from "@/components/taller/AyudaMejoraLab";
+import { leerSse } from "@/lib/leer-sse";
+import { costoEstimadoUsd, type Consumo } from "@/lib/consumo";
+import {
+  ETIQUETAS_SEGUIMIENTO,
+  normalizarEspacios,
+  parrafoEn,
+  type ObservacionParaRevisar,
+  type ResultadoSeguimiento,
+  type Seguimiento,
+} from "@/lib/seguimiento-tipos";
 
 type DatosTaller = {
   textoAnalizado: string;
   textoV2: string | null;
-  borrador: { texto: string; actualizadoEn: string } | null;
+  borrador: { texto: string; actualizadoEn: string; rangos?: Record<string, Rango> } | null;
   versiones: { id: string; numero: number }[];
 };
 
@@ -42,7 +52,14 @@ const SEPARACION = 10; // píxeles entre dos tarjetas del margen
 const ESPERA_GUARDADO = 1500; // milisegundos sin escribir antes de guardar solo
 
 type Rango = { inicio: number; fin: number };
-type Respaldo = { texto: string; en: string };
+type Respaldo = { texto: string; en: string; rangos?: Record<string, Rango> };
+
+/** Cómo está cada observación respecto de la revisión de seguimiento. */
+type EstadoPunto =
+  | { tipo: "sin_cambios" }
+  | { tipo: "revisado"; resultado: ResultadoSeguimiento }
+  | { tipo: "por_revisar"; observacion: ObservacionParaRevisar }
+  | { tipo: "sin_base" };
 
 /** Copia del borrador en este navegador: se escribe con cada cambio, antes de que llegue al servidor. */
 function claveRespaldo(id: string) {
@@ -56,9 +73,9 @@ function leerRespaldo(id: string): Respaldo | null {
     return null;
   }
 }
-function escribirRespaldo(id: string, texto: string) {
+function escribirRespaldo(id: string, texto: string, rangos: Record<string, Rango>) {
   try {
-    window.localStorage.setItem(claveRespaldo(id), JSON.stringify({ texto, en: new Date().toISOString() }));
+    window.localStorage.setItem(claveRespaldo(id), JSON.stringify({ texto, en: new Date().toISOString(), rangos }));
   } catch {
     // Sin espacio o en modo privado: queda el guardado en el servidor.
   }
@@ -67,6 +84,17 @@ function borrarRespaldo(id: string) {
   try {
     window.localStorage.removeItem(claveRespaldo(id));
   } catch {}
+}
+
+/** Solo los rangos que caben en el texto (por si una copia vieja no coincide). */
+function rangosValidos(r: Record<string, Rango> | undefined, largo: number): Record<string, Rango> {
+  const res: Record<string, Rango> = {};
+  for (const [clave, v] of Object.entries(r ?? {})) {
+    if (v && Number.isInteger(v.inicio) && Number.isInteger(v.fin) && v.inicio >= 0 && v.fin >= v.inicio && v.fin <= largo) {
+      res[clave] = { inicio: v.inicio, fin: v.fin };
+    }
+  }
+  return res;
 }
 
 /** El texto con que se abre MejoraLab, con los párrafos ordenados, y cuántas líneas se unieron. Un borrador que ya
@@ -109,12 +137,16 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const [abierta, setAbierta] = useState<string | null>(null);
   const [pruebas, setPruebas] = useState<Set<string>>(new Set());
   const [cambiosAbiertos, setCambiosAbiertos] = useState(false);
+  const [seguimiento, setSeguimiento] = useState<Seguimiento>({ rondas: [], resultados: {} });
+  const [revisando, setRevisando] = useState(false);
+  const [avisoRevision, setAvisoRevision] = useState<string | null>(null);
 
   const editorRef = useRef<EditorMarcadoHandle>(null);
   const editorCajaRef = useRef<HTMLDivElement>(null);
   const margenRef = useRef<HTMLDivElement>(null);
   const textoRef = useRef("");
   const guardadoRef = useRef("");
+  const rangosRef = useRef<Record<string, Rango>>({});
 
   const cargarMejora = useCallback(async () => {
     const res = await fetch(`/api/analisis/${id}/mejora`);
@@ -127,7 +159,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   useEffect(() => {
     (async () => {
       try {
-        const [resA, resT] = await Promise.all([fetch(`/api/analisis/${id}`), fetch(`/api/analisis/${id}/taller`)]);
+        const [resA, resT, resS] = await Promise.all([
+          fetch(`/api/analisis/${id}`),
+          fetch(`/api/analisis/${id}/taller`),
+          fetch(`/api/analisis/${id}/taller/seguimiento`),
+        ]);
         // Llegar con #cambios (desde la antigua página de versiones o tras guardar una versión) abre la comparación.
         setCambiosAbiertos(window.location.hash === "#cambios");
         const a = await resA.json();
@@ -136,6 +172,9 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         if ((t as unknown as { error?: string }).error) throw new Error((t as unknown as { error: string }).error);
         setRegistro(a);
         setDatos(t);
+        // Si la revisión de seguimiento no se puede leer, MejoraLab abre igual, sin resultados.
+        const sg = await resS.json().catch(() => null);
+        if (sg && !sg.error && Array.isArray(sg.rondas)) setSeguimiento(sg as Seguimiento);
 
         const servidor = t.borrador?.texto ?? null;
         const base = textoInicial(servidor ?? t.textoV2 ?? t.textoAnalizado, servidor !== null);
@@ -143,17 +182,23 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         // Punto de partida "sin cambios": lo guardado en el servidor o, si no hay borrador, el texto de partida. Si
         // hubo que ordenar los párrafos de un borrador viejo, ese texto ordenado todavía no está guardado.
         let partida: string | null = servidor !== null && inicial !== servidor ? null : inicial;
+        // Dónde quedó cada frase la última vez. Sirve solo si el texto es exactamente el que se guardó con ellos.
+        let rangosIniciales: Record<string, Rango> =
+          servidor !== null && inicial === servidor ? rangosValidos(t.borrador?.rangos, inicial.length) : {};
         // Si este navegador tiene una copia más nueva que la del servidor (por ejemplo, se cerró la página antes de
         // que llegara), se recupera y se guarda enseguida.
         const respaldo = leerRespaldo(id);
         const servidorEn = t.borrador?.actualizadoEn ?? "";
         if (respaldo && respaldo.texto !== inicial && respaldo.en > servidorEn) {
           inicial = respaldo.texto;
+          rangosIniciales = rangosValidos(respaldo.rangos, inicial.length);
           partida = null;
           setRecuperado(true);
         }
         setTexto(inicial);
         textoRef.current = inicial;
+        setRangos(rangosIniciales);
+        rangosRef.current = rangosIniciales;
         setGuardadoTexto(partida ?? "");
         guardadoRef.current = partida ?? "";
         setGuardadoEn(servidor !== null && partida !== null ? servidorEn : null);
@@ -173,7 +218,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         const res = await fetch(`/api/analisis/${id}/taller`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ texto: t }),
+          body: JSON.stringify({ texto: t, rangos: rangosRef.current }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? "No se pudo guardar el borrador.");
@@ -214,7 +259,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       fetch(`/api/analisis/${id}/taller`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texto: t }),
+        body: JSON.stringify({ texto: t, rangos: rangosRef.current }),
         keepalive: true,
       }).catch(() => {});
     };
@@ -257,12 +302,82 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
     return conPos.map((x) => x.p);
   }, [puntosBase, rangosEfectivos]);
 
+  // El texto tal como lo vio el análisis, con los párrafos ordenados igual que el borrador: contra él se mide qué
+  // cambió el autor.
+  const textoBase = useMemo(() => (datos ? textoInicial(datos.textoAnalizado).texto : ""), [datos]);
+
+  // Revisión de seguimiento: la lista de observaciones es la de esta corrida y no crece. Cada observación está sin
+  // cambios (su párrafo sigue igual), ya revisada (y su párrafo no se volvió a tocar), o cambiada y por revisar.
+  const estados = useMemo(() => {
+    const res: Record<string, EstadoPunto> = {};
+    for (const p of puntosBase) {
+      const rBase = ubicarPunto(textoBase, p);
+      const r = rangosEfectivos[p.clave];
+      if (!rBase || !r) {
+        res[p.clave] = { tipo: "sin_base" };
+        continue;
+      }
+      const pb = parrafoEn(textoBase, rBase.inicio, rBase.fin);
+      const pa = parrafoEn(texto, r.inicio, r.fin);
+      const parrafoOriginal = textoBase.slice(pb.inicio, pb.fin);
+      const parrafoActual = texto.slice(pa.inicio, pa.fin);
+      const guardado = seguimiento.resultados[p.clave];
+      const fraseActual = texto.slice(r.inicio, r.fin);
+      const sigueValiendo =
+        guardado &&
+        (normalizarEspacios(guardado.parrafoRevisado) === normalizarEspacios(parrafoActual) ||
+          (guardado.estado === "resuelto" &&
+            guardado.fraseRevisada !== undefined &&
+            fraseActual.trim() !== "" &&
+            normalizarEspacios(guardado.fraseRevisada) === normalizarEspacios(fraseActual)));
+      if (guardado && sigueValiendo) {
+        res[p.clave] = { tipo: "revisado", resultado: guardado };
+      } else if (normalizarEspacios(parrafoOriginal) === normalizarEspacios(parrafoActual)) {
+        res[p.clave] = { tipo: "sin_cambios" };
+      } else {
+        res[p.clave] = {
+          tipo: "por_revisar",
+          observacion: {
+            clave: p.clave,
+            titulo: p.titulo,
+            resumen: p.resumen,
+            porQue: p.porQue,
+            sugerencia: p.sugerencia,
+            fraseOriginal: textoBase.slice(rBase.inicio, rBase.fin),
+            parrafoOriginal,
+            fraseActual,
+            parrafoActual,
+          },
+        };
+      }
+    }
+    return res;
+  }, [puntosBase, textoBase, texto, rangosEfectivos, seguimiento]);
+
+  const conteo = useMemo(() => {
+    const c = { resuelto: 0, a_medias: 0, pendiente: 0, porRevisar: 0 };
+    for (const e of Object.values(estados)) {
+      if (e.tipo === "revisado") c[e.resultado.estado]++;
+      else if (e.tipo === "por_revisar") c.porRevisar++;
+      else c.pendiente++;
+    }
+    return c;
+  }, [estados]);
+
   const marcas = useMemo<Marca[]>(
     () =>
       puntos
         .filter((p) => rangosEfectivos[p.clave])
-        .map((p) => ({ clave: p.clave, clase: p.clase, ...rangosEfectivos[p.clave] })),
-    [puntos, rangosEfectivos]
+        .map((p) => {
+          const e = estados[p.clave];
+          return {
+            clave: p.clave,
+            clase: p.clase,
+            ...rangosEfectivos[p.clave],
+            resuelta: e?.tipo === "revisado" && e.resultado.estado === "resuelto",
+          };
+        }),
+    [puntos, rangosEfectivos, estados]
   );
   const ubicados = puntos.filter((p) => rangosEfectivos[p.clave]);
   const sinLugar = puntos.filter((p) => !rangosEfectivos[p.clave]);
@@ -270,10 +385,12 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   /** Cambia el texto y lleva cada marca a su nuevo lugar. */
   function cambiarTexto(nuevo: string, rangosNuevos?: Record<string, Rango>) {
     const viejo = textoRef.current;
-    setRangos(rangosNuevos ?? moverRangos(viejo, nuevo, rangosEfectivos));
+    const r = rangosNuevos ?? moverRangos(viejo, nuevo, rangosEfectivos);
+    setRangos(r);
+    rangosRef.current = r;
     textoRef.current = nuevo;
     setTexto(nuevo);
-    escribirRespaldo(id, nuevo);
+    escribirRespaldo(id, nuevo, r);
   }
 
   // Pone cada tarjeta del margen a la altura de su frase; si se pisaría con la de arriba, la baja.
@@ -376,8 +493,47 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   }
 
   async function analizarVersionNueva() {
+    if (
+      !window.confirm(
+        "La revisión completa analiza tu texto desde cero como una versión nueva (unos US$0,50 a 0,60). Puede traer observaciones nuevas, también sobre frases que no tocaste. ¿Seguir?"
+      )
+    ) {
+      return;
+    }
     if (texto !== guardadoRef.current && !(await guardar(texto))) return;
     router.push(`/nuevo?version=${id}`);
+  }
+
+  /** Revisa solo las observaciones que cambiaste desde la última revisión. Nunca agrega observaciones nuevas. */
+  async function revisarCambios() {
+    const observaciones = Object.values(estados).flatMap((e) => (e.tipo === "por_revisar" ? [e.observacion] : []));
+    if (observaciones.length === 0 || revisando) return;
+    setRevisando(true);
+    setAvisoRevision(null);
+    try {
+      if (textoRef.current !== guardadoRef.current) await guardar(textoRef.current);
+      const res = await fetch(`/api/analisis/${id}/taller/seguimiento`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texto: textoRef.current, observaciones }),
+      });
+      const data = await leerSse<{ seguimiento: Seguimiento; faltaron?: string[]; consumo?: Consumo }>(res);
+      setSeguimiento(data.seguimiento);
+      const revisadas = observaciones.length - (data.faltaron?.length ?? 0);
+      const costo = data.consumo
+        ? ` Costó unos US$${costoEstimadoUsd(data.consumo).toFixed(2).replace(".", ",")}.`
+        : "";
+      const faltaron = data.faltaron?.length
+        ? ` ${data.faltaron.length === 1 ? "Una quedó" : `${data.faltaron.length} quedaron`} sin revisar; puedes volver a pulsar el botón.`
+        : "";
+      setAvisoRevision(
+        `Revisé ${revisadas} ${revisadas === 1 ? "observación" : "observaciones"} que cambiaste.${costo}${faltaron}`
+      );
+    } catch (e) {
+      setAvisoRevision(e instanceof Error ? e.message : "No se pudo hacer la revisión. Intenta de nuevo.");
+    } finally {
+      setRevisando(false);
+    }
   }
 
   const versionActual = datos?.versiones.find((v) => v.id === id)?.numero ?? 1;
@@ -390,6 +546,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       <TarjetaPunto
         key={p.clave}
         punto={p}
+        estado={estados[p.clave]}
         enMargen={enMargen}
         activa={activa === p.clave}
         abierta={abierta === p.clave}
@@ -484,8 +641,17 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       <p style={{ margin: "0.75rem 0" }}>
         {puntos.length === 0
           ? "El análisis no encontró puntos flojos en este texto. Puedes corregirlo igual a la derecha."
-          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto flojo" : "puntos flojos"}. Corrige tu texto a la derecha; a la izquierda, a la altura de cada frase en color, está lo que falla. Toca una tarjeta para abrirla. Todo se guarda solo mientras escribes.`}
+          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto flojo" : "puntos flojos"}. Esta lista es fija: corrige tu texto a la derecha y luego pulsa "Revisar mis cambios" para ver cuáles quedaron resueltos. Toca una tarjeta para abrirla. Todo se guarda solo mientras escribes.`}
       </p>
+      {puntos.length > 0 && (
+        <p className="mlab-conteo">
+          <strong>{conteo.resuelto}</strong> de {puntos.length} {conteo.resuelto === 1 ? "resuelto" : "resueltos"}
+          {conteo.a_medias > 0 && ` · ${conteo.a_medias} a medias`}
+          {` · ${conteo.pendiente} ${conteo.pendiente === 1 ? "pendiente" : "pendientes"}`}
+          {conteo.porRevisar > 0 &&
+            ` · ${conteo.porRevisar} ${conteo.porRevisar === 1 ? "cambio" : "cambios"} sin revisar`}
+        </p>
+      )}
       {recuperado && (
         <p className="warning-note">
           Recuperé cambios que habías hecho en este navegador y que no habían llegado a guardarse. Ya están en el texto.
@@ -562,15 +728,21 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           <button disabled={igualAlAnalizado} onClick={volverAlAnalizado}>
             Volver al texto analizado
           </button>
-          <button className="primary" disabled={igualAlAnalizado || guardando} onClick={analizarVersionNueva}>
-            Analizar como versión nueva
+          <button disabled={igualAlAnalizado || guardando || revisando} onClick={analizarVersionNueva}>
+            Revisión completa
+          </button>
+          <button className="primary" disabled={conteo.porRevisar === 0 || revisando} onClick={revisarCambios}>
+            {revisando ? "Revisando..." : "Revisar mis cambios"}
           </button>
         </div>
         <span className="loading" style={{ fontSize: "0.8rem" }}>
-          {igualAlAnalizado
+          {conteo.porRevisar > 0
+            ? "Revisar mis cambios mira solo las observaciones que tocaste y no agrega nuevas (unos US$0,05 a 0,15)."
+            : igualAlAnalizado
             ? "Todavía no cambiaste nada del texto analizado."
-            : "Analizar la versión nueva lo revisa todo desde cero (unos US$0,50 a 0,60); al terminar verás qué cambió."}
+            : "No hay cambios nuevos que revisar. La revisión completa analiza todo desde cero (unos US$0,50 a 0,60)."}
         </span>
+        {avisoRevision && <p className="warning-note">{avisoRevision}</p>}
         {aviso && <p className="warning-note">{aviso}</p>}
       </div>
     </div>
@@ -579,6 +751,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
 
 function TarjetaPunto({
   punto,
+  estado,
   enMargen,
   activa,
   abierta,
@@ -590,6 +763,7 @@ function TarjetaPunto({
   children,
 }: {
   punto: PuntoFlojo;
+  estado: EstadoPunto | undefined;
   enMargen: boolean;
   activa: boolean;
   abierta: boolean;
@@ -601,9 +775,12 @@ function TarjetaPunto({
   children?: React.ReactNode;
 }) {
   const detalleTecnico = [punto.porQueTecnico ? punto.porQue : "", punto.detalle ?? ""].filter(Boolean);
+  const revisado = estado?.tipo === "revisado" ? estado.resultado : null;
   return (
     <div
-      className={`taller-punto punto-${punto.clase}${enMargen ? " mlab-tarjeta" : ""}${activa ? " activa" : ""}`}
+      className={`taller-punto punto-${punto.clase}${enMargen ? " mlab-tarjeta" : ""}${activa ? " activa" : ""}${
+        revisado?.estado === "resuelto" ? " mlab-resuelta" : ""
+      }`}
       data-clave={enMargen ? punto.clave : undefined}
     >
       <button type="button" className="mlab-tarjeta-cabeza" onClick={onAlternar} aria-expanded={abierta}>
@@ -611,12 +788,23 @@ function TarjetaPunto({
           <span className={`badge badge-${punto.clase}`}>{punto.titulo}</span>
           {punto.revisarPrimero && <span className="badge">Revisar primero</span>}
           {punto.hallazgo?.sesion?.aplicadoIntentoId && <span className="badge">Arreglo en tu texto</span>}
+          {revisado && (
+            <span className={`badge badge-seguimiento-${revisado.estado}`}>
+              {ETIQUETAS_SEGUIMIENTO[revisado.estado]}
+            </span>
+          )}
+          {estado?.tipo === "por_revisar" && <span className="badge">Cambiado, sin revisar</span>}
         </span>
         <span className={abierta ? "mlab-resumen" : "mlab-resumen mlab-resumen-corto"}>{punto.resumen}</span>
       </button>
 
       {abierta && (
         <div className="mlab-tarjeta-cuerpo">
+          {revisado?.comentario && (
+            <p className="mlab-revision">
+              <strong>Revisión de tu cambio:</strong> {revisado.comentario}
+            </p>
+          )}
           {!punto.porQueTecnico && punto.porQue && <p>{punto.porQue}</p>}
           {punto.sugerencia && (
             <p>

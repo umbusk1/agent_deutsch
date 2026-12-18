@@ -50,8 +50,13 @@ export function AyudaMejoraLab() {
             revisa cómo lo dirías (cuesta unos centavos) y «Pasar al texto» lo pone en el lugar de la frase.
           </li>
           <li>
-            <strong>Cuando el texto esté listo,</strong> pulsa «Analizar como versión nueva» (unos US$0,50). Después
-            puedes ver qué cambió.
+            <strong>Después de corregir, pulsa «Revisar mis cambios».</strong> Mira solo las observaciones que
+            tocaste y te dice cuáles quedaron resueltas (cuesta unos centavos). No agrega observaciones nuevas: la
+            lista de la primera revisión es la única, así que solo puede achicarse.
+          </li>
+          <li>
+            <strong>La «Revisión completa» es aparte.</strong> Analiza todo desde cero como versión nueva (unos
+            US$0,50) y puede traer observaciones nuevas. Úsala solo cuando quieras una segunda mirada completa.
           </li>
         </ol>
         <h3>Qué significa cada color</h3>

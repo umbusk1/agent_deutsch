@@ -1,0 +1,71 @@
+import type { ObservacionParaRevisar } from "./seguimiento-tipos";
+
+// Revisión de seguimiento de MejoraLab: juzga SOLO las observaciones que ya se le hicieron al texto. Es a propósito
+// mucho más estrecha que el análisis: el autor pidió que la lista de la 1ra corrida sea la única, y que las
+// revisiones siguientes no traigan observaciones nuevas ("blanco móvil").
+
+export const seguimientoSystem = `Eres el revisor de seguimiento de un taller de escritura.
+
+El autor recibió una lista fija de observaciones sobre su artículo y lo corrigió. Tu único trabajo es decir, para cada observación de la lista, si el cambio que hizo el autor la resolvió.
+
+Reglas:
+- Juzga solo las observaciones de la lista. No agregues observaciones nuevas, no comentes otras partes del texto y no repitas el análisis.
+- Pregúntate solo esto: el problema que describe la observación, ¿sigue presente en el párrafo de ahora?
+- "resuelto": el problema ya no está. Basta con que el texto de ahora lo resuelva; no hace falta que siga la sugerencia al pie de la letra. Borrar la frase también cuenta si con eso el problema desaparece sin dejar un hueco.
+- "a_medias": el cambio va en la dirección correcta pero todavía falta una parte concreta del problema.
+- "pendiente": el problema sigue igual, o el cambio no lo toca.
+- Ante la duda entre "resuelto" y "a_medias", elige "resuelto" solo si podrías explicar por qué el problema ya no está.
+- El comentario va dirigido al autor, tratándolo de "tú" (nunca de "vos"), en español neutro, en una o dos frases cortas y simples. Si no está resuelto, di qué le falta en concreto. Sin jerga técnica: no uses palabras como "pieza", "variante", "mecanismo", "eslabón" ni códigos como E1 o A3.
+- Devuelve exactamente una respuesta por cada observación, con su misma clave.`;
+
+export function seguimientoUser(textoActual: string, observaciones: ObservacionParaRevisar[]): string {
+  const lista = observaciones
+    .map((o, i) =>
+      [
+        `### Observación ${i + 1} (clave: ${o.clave})`,
+        `Tipo: ${o.titulo}`,
+        `Qué fallaba: ${o.resumen}`,
+        o.porQue ? `Por qué: ${o.porQue}` : "",
+        o.sugerencia ? `Sugerencia que se le dio: ${o.sugerencia}` : "",
+        `Frase señalada (original): «${o.fraseOriginal}»`,
+        `Párrafo original:\n«${o.parrafoOriginal}»`,
+        o.fraseActual
+          ? `La misma frase ahora: «${o.fraseActual}»`
+          : "La frase señalada ya no está: el autor la borró o la reescribió por completo.",
+        `Párrafo de ahora:\n«${o.parrafoActual}»`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    )
+    .join("\n\n");
+
+  return `Texto completo de ahora, solo como contexto (no lo revises entero):
+<texto>
+${textoActual}
+</texto>
+
+Observaciones que el autor intentó resolver:
+
+${lista}`;
+}
+
+export const seguimientoSchema = {
+  type: "object" as const,
+  properties: {
+    resultados: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          clave: { type: "string" },
+          estado: { type: "string", enum: ["resuelto", "a_medias", "pendiente"] },
+          comentario: { type: "string" },
+        },
+        required: ["clave", "estado", "comentario"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["resultados"],
+  additionalProperties: false,
+};

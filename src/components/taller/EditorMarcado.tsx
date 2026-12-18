@@ -3,7 +3,7 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import type { ClasePunto } from "@/lib/puntosFlojos";
 
-export type Marca = { clave: string; clase: ClasePunto; inicio: number; fin: number };
+export type Marca = { clave: string; clase: ClasePunto; inicio: number; fin: number; resuelta?: boolean };
 
 export type EditorMarcadoHandle = {
   /** Lleva la vista a la marca de un punto y selecciona su frase en el texto. */
@@ -120,7 +120,7 @@ export const EditorMarcado = forwardRef<EditorMarcadoHandle, Props>(function Edi
             <mark
               key={t.desde}
               data-desde={t.desde}
-              className={`marca-${t.marca.clase}${t.activa ? " marca-activa" : ""}`}
+              className={`marca-${t.marca.clase}${t.marca.resuelta ? " marca-resuelta" : ""}${t.activa ? " marca-activa" : ""}`}
             >
               {valor.slice(t.desde, t.hasta)}
             </mark>
