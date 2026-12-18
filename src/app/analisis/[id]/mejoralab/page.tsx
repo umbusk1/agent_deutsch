@@ -7,10 +7,10 @@ import type { AnalisisGuardado } from "@/lib/analisis";
 import {
   armarPuntosFlojos,
   mismoTextoSalvoEspacios,
-  ordenarPorPosicion,
+  moverRangos,
+  ordenarParrafos,
   reemplazarEnBorrador,
   ubicarPunto,
-  unirCortesDeLinea,
   type Hallazgo,
   type PuntoFlojo,
 } from "@/lib/puntosFlojos";
@@ -39,11 +39,49 @@ function hora(iso: string): string {
 
 
 const SEPARACION = 10; // píxeles entre dos tarjetas del margen
+const ESPERA_GUARDADO = 1500; // milisegundos sin escribir antes de guardar solo
+
+type Rango = { inicio: number; fin: number };
+type Respaldo = { texto: string; en: string };
+
+/** Copia del borrador en este navegador: se escribe con cada cambio, antes de que llegue al servidor. */
+function claveRespaldo(id: string) {
+  return `mejoralab:respaldo:${id}`;
+}
+function leerRespaldo(id: string): Respaldo | null {
+  try {
+    const raw = window.localStorage.getItem(claveRespaldo(id));
+    return raw ? (JSON.parse(raw) as Respaldo) : null;
+  } catch {
+    return null;
+  }
+}
+function escribirRespaldo(id: string, texto: string) {
+  try {
+    window.localStorage.setItem(claveRespaldo(id), JSON.stringify({ texto, en: new Date().toISOString() }));
+  } catch {
+    // Sin espacio o en modo privado: queda el guardado en el servidor.
+  }
+}
+function borrarRespaldo(id: string) {
+  try {
+    window.localStorage.removeItem(claveRespaldo(id));
+  } catch {}
+}
+
+/** El texto con que se abre MejoraLab, con los párrafos ordenados, y cuántas líneas se unieron. Un borrador que ya
+ * tiene líneas en blanco ya pasó por aquí: se respeta tal cual, con los saltos de línea que hayas puesto tú. */
+function textoInicial(t: string, esBorrador = false): { texto: string; unidos: number } {
+  if (esBorrador && /\n[ \t]*\n/.test(t)) return { texto: t, unidos: 0 };
+  const o = ordenarParrafos(t);
+  return o.texto === t ? { texto: t, unidos: 0 } : o;
+}
 
 /**
  * MejoraLab (Sprint 5, dic 2026): una sola mesa de trabajo con dos columnas y el scroll normal del navegador. A la
  * derecha el texto, que se edita ahí mismo y crece hacia abajo; a la izquierda, cada punto flojo a la altura de su
  * frase, como los comentarios al margen de un documento. Si dos frases están muy juntas, la segunda tarjeta baja.
+ * Cada frase marcada se sigue mientras se edita (se corre o se estira con lo escrito), y todo se guarda solo.
  */
 export default function MejoraLabPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -62,6 +100,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [lineasUnidas, setLineasUnidas] = useState(0);
+  const [recuperado, setRecuperado] = useState(false);
+
+  // Dónde está cada frase marcada en el texto de ahora. Se ubican buscando la cita la primera vez; después se
+  // siguen con cada edición, aunque la frase cambie.
+  const [rangos, setRangos] = useState<Record<string, Rango>>({});
 
   const [activa, setActiva] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
@@ -71,6 +114,8 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const editorRef = useRef<EditorMarcadoHandle>(null);
   const editorCajaRef = useRef<HTMLDivElement>(null);
   const margenRef = useRef<HTMLDivElement>(null);
+  const textoRef = useRef("");
+  const guardadoRef = useRef("");
 
   const cargarMejora = useCallback(async () => {
     const res = await fetch(`/api/analisis/${id}/mejora`);
@@ -88,22 +133,32 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         setCambiosAbiertos(window.location.hash === "#cambios");
         const a = await resA.json();
         if (a.error) throw new Error(a.error);
-        const t = await resT.json();
-        if (t.error) throw new Error(t.error);
+        const t: DatosTaller = await resT.json();
+        if ((t as unknown as { error?: string }).error) throw new Error((t as unknown as { error: string }).error);
         setRegistro(a);
         setDatos(t);
-        if (t.borrador?.texto) {
-          // Un borrador guardado se respeta tal cual.
-          setTexto(t.borrador.texto);
-          setGuardadoTexto(t.borrador.texto);
-          setGuardadoEn(t.borrador.actualizadoEn ?? null);
-        } else {
-          // Primera vez: se unen las líneas cortadas a mitad de frase (texto pegado de un PDF o una web).
-          const unido = unirCortesDeLinea(t.textoV2 ?? t.textoAnalizado);
-          setTexto(unido.texto);
-          setGuardadoTexto(unido.texto);
-          setLineasUnidas(unido.unidos);
+
+        const servidor = t.borrador?.texto ?? null;
+        const base = textoInicial(servidor ?? t.textoV2 ?? t.textoAnalizado, servidor !== null);
+        let inicial = base.texto;
+        // Punto de partida "sin cambios": lo guardado en el servidor o, si no hay borrador, el texto de partida. Si
+        // hubo que ordenar los párrafos de un borrador viejo, ese texto ordenado todavía no está guardado.
+        let partida: string | null = servidor !== null && inicial !== servidor ? null : inicial;
+        // Si este navegador tiene una copia más nueva que la del servidor (por ejemplo, se cerró la página antes de
+        // que llegara), se recupera y se guarda enseguida.
+        const respaldo = leerRespaldo(id);
+        const servidorEn = t.borrador?.actualizadoEn ?? "";
+        if (respaldo && respaldo.texto !== inicial && respaldo.en > servidorEn) {
+          inicial = respaldo.texto;
+          partida = null;
+          setRecuperado(true);
         }
+        setTexto(inicial);
+        textoRef.current = inicial;
+        setGuardadoTexto(partida ?? "");
+        guardadoRef.current = partida ?? "";
+        setGuardadoEn(servidor !== null && partida !== null ? servidorEn : null);
+        setLineasUnidas(base.unidos);
         await cargarMejora();
       } catch (e) {
         setError(e instanceof Error ? e.message : "No se pudo abrir MejoraLab.");
@@ -113,7 +168,69 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
     })();
   }, [id, cargarMejora]);
 
-  const sinGuardar = texto !== guardadoTexto;
+  const guardar = useCallback(
+    async (t: string): Promise<boolean> => {
+      setGuardando(true);
+      try {
+        const res = await fetch(`/api/analisis/${id}/taller`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texto: t }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "No se pudo guardar el borrador.");
+        guardadoRef.current = t;
+        setGuardadoTexto(t);
+        setGuardadoEn(data.borrador.actualizadoEn);
+        setAviso(null);
+        if (textoRef.current === t) borrarRespaldo(id);
+        return true;
+      } catch (e) {
+        setAviso(
+          `${e instanceof Error ? e.message : "No se pudo guardar el borrador."} Tus cambios siguen guardados en este navegador; vuelvo a intentarlo cuando escribas de nuevo.`
+        );
+        return false;
+      } finally {
+        setGuardando(false);
+      }
+    },
+    [id]
+  );
+
+  const sinGuardar = !cargando && texto !== guardadoTexto;
+
+  // Guardado automático: un momento después de la última tecla.
+  useEffect(() => {
+    if (!sinGuardar) return;
+    const t = setTimeout(() => {
+      guardar(textoRef.current);
+    }, ESPERA_GUARDADO);
+    return () => clearTimeout(t);
+  }, [texto, sinGuardar, guardar]);
+
+  // Si se sale de la página (otra pestaña, el botón de atrás, cerrar), lo pendiente se manda igual.
+  useEffect(() => {
+    const mandarPendiente = () => {
+      const t = textoRef.current;
+      if (!t || t === guardadoRef.current) return;
+      fetch(`/api/analisis/${id}/taller`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texto: t }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const alOcultar = () => {
+      if (document.visibilityState === "hidden") mandarPendiente();
+    };
+    document.addEventListener("visibilitychange", alOcultar);
+    window.addEventListener("pagehide", mandarPendiente);
+    return () => {
+      document.removeEventListener("visibilitychange", alOcultar);
+      window.removeEventListener("pagehide", mandarPendiente);
+      mandarPendiente(); // también al ir a otra página de la app
+    };
+  }, [id]);
 
   useEffect(() => {
     if (!sinGuardar) return;
@@ -125,28 +242,52 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   }, [sinGuardar]);
 
   const puntosBase = useMemo(() => armarPuntosFlojos(hallazgos, registro?.mapa), [hallazgos, registro?.mapa]);
-  const puntos = useMemo(() => ordenarPorPosicion(texto, puntosBase), [texto, puntosBase]);
+
+  // Rango de cada punto: el que se viene siguiendo o, si todavía no tiene, el que da la búsqueda de su cita.
+  const rangosEfectivos = useMemo(() => {
+    const res: Record<string, Rango> = {};
+    for (const p of puntosBase) {
+      const r = rangos[p.clave] ?? ubicarPunto(texto, p);
+      if (r) res[p.clave] = r;
+    }
+    return res;
+  }, [puntosBase, rangos, texto]);
+
+  const puntos = useMemo(() => {
+    const conPos = puntosBase.map((p, i) => ({ p, i, pos: rangosEfectivos[p.clave]?.inicio ?? Infinity }));
+    conPos.sort((a, b) => a.pos - b.pos || a.i - b.i);
+    return conPos.map((x) => x.p);
+  }, [puntosBase, rangosEfectivos]);
+
   const marcas = useMemo<Marca[]>(
     () =>
       puntos
-        .map((p) => {
-          const pos = ubicarPunto(texto, p);
-          return pos ? { clave: p.clave, clase: p.clase, ...pos } : null;
-        })
-        .filter((m): m is Marca => m !== null),
-    [puntos, texto]
+        .filter((p) => rangosEfectivos[p.clave])
+        .map((p) => ({ clave: p.clave, clase: p.clase, ...rangosEfectivos[p.clave] })),
+    [puntos, rangosEfectivos]
   );
-  const porClave = useMemo(() => new Map(marcas.map((m) => [m.clave, m])), [marcas]);
-  const ubicados = puntos.filter((p) => porClave.has(p.clave));
-  const sinLugar = puntos.filter((p) => !porClave.has(p.clave));
+  const ubicados = puntos.filter((p) => rangosEfectivos[p.clave]);
+  const sinLugar = puntos.filter((p) => !rangosEfectivos[p.clave]);
+
+  /** Cambia el texto y lleva cada marca a su nuevo lugar. */
+  function cambiarTexto(nuevo: string, rangosNuevos?: Record<string, Rango>) {
+    const viejo = textoRef.current;
+    setRangos(rangosNuevos ?? moverRangos(viejo, nuevo, rangosEfectivos));
+    textoRef.current = nuevo;
+    setTexto(nuevo);
+    escribirRespaldo(id, nuevo);
+  }
 
   // Pone cada tarjeta del margen a la altura de su frase; si se pisaría con la de arriba, la baja.
   const acomodar = useCallback(() => {
     const margen = margenRef.current;
+    const caja = editorCajaRef.current;
     const alturas = editorRef.current?.alturas();
-    if (!margen || !alturas) return;
+    if (!margen || !caja || !alturas) return;
+    // El texto puede no empezar a la misma altura que el margen (arriba va el título).
+    const corrimiento = caja.getBoundingClientRect().top - margen.getBoundingClientRect().top;
     const tarjetas = Array.from(margen.querySelectorAll<HTMLElement>(":scope > [data-clave]"))
-      .map((el) => ({ el, y: alturas[el.dataset.clave ?? ""] ?? 0 }))
+      .map((el) => ({ el, y: (alturas[el.dataset.clave ?? ""] ?? 0) + corrimiento }))
       .sort((a, b) => a.y - b.y);
     let libreDesde = 0;
     for (const t of tarjetas) {
@@ -172,28 +313,6 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
     return () => obs.disconnect();
   }, [cargando, acomodar, ubicados.length, abierta, pruebas]);
 
-  async function guardar(t: string = texto): Promise<boolean> {
-    setGuardando(true);
-    setAviso(null);
-    try {
-      const res = await fetch(`/api/analisis/${id}/taller`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texto: t }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "No se pudo guardar el borrador.");
-      setGuardadoTexto(t);
-      setGuardadoEn(data.borrador.actualizadoEn);
-      return true;
-    } catch (e) {
-      setAviso(e instanceof Error ? e.message : "No se pudo guardar el borrador.");
-      return false;
-    } finally {
-      setGuardando(false);
-    }
-  }
-
   function alternarTarjeta(clave: string) {
     setActiva(clave);
     setAbierta((prev) => (prev === clave ? null : clave));
@@ -214,11 +333,19 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
     );
   }
 
-  async function pasarAlTexto(h: Hallazgo, intentoId: string, arreglo: string): Promise<string | null> {
-    const candidatas = [h.cita, aplicadoDe(h)].filter((c): c is string => Boolean(c));
-    const nuevo = reemplazarEnBorrador(texto, candidatas, arreglo);
+  async function pasarAlTexto(clave: string, h: Hallazgo, intentoId: string, arreglo: string): Promise<string | null> {
+    const actual = textoRef.current;
+    const r = rangosEfectivos[clave];
+    let nuevo: string | null = null;
+    if (r && r.fin > r.inicio) {
+      // La frase que se viene siguiendo, aunque ya la hayas retocado.
+      nuevo = actual.slice(0, r.inicio) + arreglo.trim() + actual.slice(r.fin);
+    } else {
+      const candidatas = [h.cita, aplicadoDe(h)].filter((c): c is string => Boolean(c));
+      nuevo = reemplazarEnBorrador(actual, candidatas, arreglo);
+    }
     if (nuevo === null) {
-      return "No pude ubicar la frase original una sola vez en tu texto (quizá ya la cambiaste a mano, o aparece repetida). Copia tu arreglo y pégalo donde va.";
+      return "No pude ubicar la frase en tu texto (quizá la borraste). Copia tu arreglo y pégalo donde va.";
     }
     const ruta =
       h.tipoHallazgo === "explicacion"
@@ -232,21 +359,26 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return data.error ?? "No se pudo marcar el arreglo.";
     actualizarSesion(h, data.sesion);
-    setTexto(nuevo);
-    await guardar(nuevo);
+    const movidos = moverRangos(actual, nuevo, rangosEfectivos);
+    if (r && r.fin > r.inicio) movidos[clave] = { inicio: r.inicio, fin: r.inicio + arreglo.trim().length };
+    cambiarTexto(nuevo, movidos);
     return null;
   }
 
   function volverAlAnalizado() {
     if (!datos) return;
-    if (!window.confirm("¿Volver al texto tal como se analizó? Perderás los cambios de este borrador cuando lo guardes.")) {
+    if (
+      !window.confirm(
+        "¿Volver al texto tal como se analizó? Se borran todas tus correcciones de este borrador, y eso no se puede deshacer."
+      )
+    ) {
       return;
     }
-    setTexto(unirCortesDeLinea(datos.textoAnalizado).texto);
+    cambiarTexto(textoInicial(datos.textoAnalizado).texto, {});
   }
 
   async function analizarVersionNueva() {
-    if (sinGuardar && !(await guardar())) return;
+    if (texto !== guardadoRef.current && !(await guardar(texto))) return;
     router.push(`/nuevo?version=${id}`);
   }
 
@@ -254,8 +386,8 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const igualAlAnalizado = datos ? mismoTextoSalvoEspacios(texto, datos.textoAnalizado) : true;
 
   function tarjeta(p: PuntoFlojo, enMargen: boolean) {
-    const m = porClave.get(p.clave);
-    const fraseActual = m ? texto.slice(m.inicio, m.fin) : p.hallazgo ? aplicadoDe(p.hallazgo) ?? "" : "";
+    const r = rangosEfectivos[p.clave];
+    const fraseActual = r ? texto.slice(r.inicio, r.fin) : p.hallazgo ? aplicadoDe(p.hallazgo) ?? "" : "";
     return (
       <TarjetaPunto
         key={p.clave}
@@ -263,7 +395,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         enMargen={enMargen}
         activa={activa === p.clave}
         abierta={abierta === p.clave}
-        ubicada={Boolean(m)}
+        ubicada={Boolean(r && r.fin > r.inicio)}
         pruebaAbierta={pruebas.has(p.clave)}
         onAlternar={() => alternarTarjeta(p.clave)}
         onUbicar={() => {
@@ -282,7 +414,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
             onCupoGastado={() => {
               cargarMejora().catch(() => {});
             }}
-            onPasarAlTexto={pasarAlTexto}
+            onPasarAlTexto={(h, intentoId, arreglo) => pasarAlTexto(p.clave, h, intentoId, arreglo)}
           />
         )}
       </TarjetaPunto>
@@ -308,6 +440,8 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       </div>
     );
   }
+
+  const autorYMedio = [registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ");
 
   return (
     <div className="container taller-container">
@@ -338,20 +472,31 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
             )}
           </>
         )}
-        <Link href={`/analisis/${id}`} className="badge-link" style={{ marginLeft: "auto" }}>
-          Ver el reporte de esta versión
-        </Link>
+        <a
+          href={`/analisis/${id}`}
+          target="_blank"
+          rel="noopener"
+          className="badge-link"
+          style={{ marginLeft: "auto" }}
+        >
+          Ver el reporte de esta versión (se abre en otra pestaña)
+        </a>
       </div>
 
       <p style={{ margin: "0.75rem 0" }}>
         {puntos.length === 0
           ? "El análisis no encontró puntos flojos en este texto. Puedes corregirlo igual a la derecha."
-          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto flojo" : "puntos flojos"}. Corrige tu texto a la derecha; a la izquierda, a la altura de cada frase en color, está lo que falla. Toca una tarjeta para abrirla.`}
+          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto flojo" : "puntos flojos"}. Corrige tu texto a la derecha; a la izquierda, a la altura de cada frase en color, está lo que falla. Toca una tarjeta para abrirla. Todo se guarda solo mientras escribes.`}
       </p>
+      {recuperado && (
+        <p className="warning-note">
+          Recuperé cambios que habías hecho en este navegador y que no habían llegado a guardarse. Ya están en el texto.
+        </p>
+      )}
       {lineasUnidas > 0 && (
         <p className="loading" style={{ fontSize: "0.85rem" }}>
-          Uní {lineasUnidas} {lineasUnidas === 1 ? "línea que estaba cortada" : "líneas que estaban cortadas"} a mitad
-          de frase, para que el texto se lea en párrafos. Se guarda cuando guardes el borrador.
+          Ordené los párrafos: uní {lineasUnidas} {lineasUnidas === 1 ? "línea que estaba cortada" : "líneas que estaban cortadas"}{" "}
+          y dejé una línea en blanco entre párrafo y párrafo.
         </p>
       )}
       {!registro.mapa && (
@@ -375,8 +520,9 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       {sinLugar.length > 0 && (
         <div className="mlab-sin-lugar">
           <p className="item-label" style={{ marginBottom: "0.5rem" }}>
-            No encontré {sinLugar.length === 1 ? "esta frase" : "estas frases"} en tu texto (quizá las cambiaste, o el
-            análisis las citó de otra forma). Puedes leer{sinLugar.length === 1 ? "la" : "las"} igual:
+            No encontré {sinLugar.length === 1 ? "esta frase" : "estas frases"} en tu texto (el análisis
+            {sinLugar.length === 1 ? " la" : " las"} citó con otras palabras). Puedes leer
+            {sinLugar.length === 1 ? "la" : "las"} igual:
           </p>
           <div className="mlab-sin-lugar-lista">{sinLugar.map((p) => tarjeta(p, false))}</div>
         </div>
@@ -386,19 +532,25 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         <div className="mlab-margen" ref={margenRef}>
           {ubicados.map((p) => tarjeta(p, true))}
         </div>
-        <div ref={editorCajaRef}>
-          <EditorMarcado
-            ref={editorRef}
-            valor={texto}
-            onCambio={setTexto}
-            marcas={marcas}
-            activa={activa}
-            onCursorEnMarca={(clave) => {
-              if (!clave) return;
-              setActiva(clave);
-              setAbierta(clave);
-            }}
-          />
+        <div>
+          <div className="mlab-documento-cabeza">
+            <h2>{registro.metaTitulo || "(sin título)"}</h2>
+            {autorYMedio && <p className="quote">{autorYMedio}</p>}
+          </div>
+          <div ref={editorCajaRef}>
+            <EditorMarcado
+              ref={editorRef}
+              valor={texto}
+              onCambio={(t) => cambiarTexto(t)}
+              marcas={marcas}
+              activa={activa}
+              onCursorEnMarca={(clave) => {
+                if (!clave) return;
+                setActiva(clave);
+                setAbierta(clave);
+              }}
+            />
+          </div>
         </div>
       </div>
 
@@ -407,9 +559,9 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           {guardando
             ? "Guardando..."
             : sinGuardar
-            ? "Hay cambios sin guardar."
+            ? "Guardando en un momento..."
             : guardadoEn
-            ? `Borrador guardado (${hora(guardadoEn)}).`
+            ? `Todo guardado (${hora(guardadoEn)}).`
             : datos.textoV2
             ? "Es el texto analizado con los arreglos que ya habías aplicado."
             : "Es el texto tal como se analizó."}
@@ -417,9 +569,6 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         <div className="actions" style={{ margin: 0 }}>
           <button disabled={igualAlAnalizado} onClick={volverAlAnalizado}>
             Volver al texto analizado
-          </button>
-          <button disabled={!sinGuardar || guardando} onClick={() => guardar()}>
-            Guardar borrador
           </button>
           <button className="primary" disabled={igualAlAnalizado || guardando} onClick={analizarVersionNueva}>
             Analizar como versión nueva

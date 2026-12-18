@@ -65,8 +65,13 @@ export const EditorMarcado = forwardRef<EditorMarcadoHandle, Props>(function Edi
     const el = areaRef.current;
     if (!el) return;
     const medir = () => {
+      // Para medir hay que achicar la caja un instante; si la página se acorta, el navegador la desplaza y el texto
+      // "salta". Por eso se guarda dónde estaba la página y se vuelve ahí.
+      const x = window.scrollX;
+      const y = window.scrollY;
       el.style.height = "auto";
       el.style.height = `${el.scrollHeight + 2}px`;
+      if (window.scrollY !== y || window.scrollX !== x) window.scrollTo(x, y);
     };
     medir();
     window.addEventListener("resize", medir);

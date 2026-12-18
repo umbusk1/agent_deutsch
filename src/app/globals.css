@@ -1082,14 +1082,52 @@ button:disabled {
 
 /* Ventana de Ayuda. */
 .mlab-ayuda {
-  max-width: 560px;
+  max-width: 540px;
   width: calc(100% - 2rem);
+  max-height: 80vh;
+  overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 1.25rem 1.4rem;
+  padding: 0 1.25rem 1rem;
   background: var(--card);
   color: var(--foreground);
-  line-height: 1.55;
+  line-height: 1.45;
+  font-size: 0.92rem;
+}
+
+/* El título y "Cerrar" quedan siempre a la vista, aunque se baje dentro de la ventana. */
+.mlab-ayuda-cabeza {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 0 0.5rem;
+  background: var(--card);
+}
+
+.mlab-ayuda-cabeza h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.mlab-ayuda h3 {
+  font-size: 1rem;
+  margin: 0.75rem 0 0.4rem;
+}
+
+/* Título y autor arriba del texto, como el encabezado de un documento. */
+.mlab-documento-cabeza {
+  padding: 0 0.85rem 0.5rem;
+}
+
+.mlab-documento-cabeza h2 {
+  margin: 0 0 0.2rem;
+}
+
+.mlab-documento-cabeza .quote {
+  margin: 0;
 }
 
 .mlab-ayuda::backdrop {
@@ -1101,7 +1139,7 @@ button:disabled {
 }
 
 .mlab-ayuda li {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.35rem;
 }
 
 .mlab-ayuda-colores {

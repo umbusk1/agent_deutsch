@@ -261,32 +261,30 @@ export function armarPuntosFlojos(hallazgos: Hallazgo[], mapa: MapaDependencias 
 // unificados) y se traduce la posición de vuelta al texto real.
 // ---------------------------------------------------------------------------------------------------------
 
-const EQUIVALENTES: Record<string, string> = {
-  "“": '"', "”": '"', "«": '"', "»": '"', "„": '"',
-  "‘": "'", "’": "'", "‚": "'",
-  "—": "-", "–": "-", "‐": "-",
-};
-
-/** Texto normalizado y, para cada letra suya, su posición en el texto original. */
+/** Texto normalizado y, para cada letra suya, su posición en el texto original. Solo quedan letras y números, en
+ * minúscula y sin tildes, separados por un espacio: así no importan las comillas, la puntuación, los saltos de línea
+ * ni si una tilde viene escrita como una letra o como dos signos (pasa con textos copiados de un PDF o de una Mac). */
 function normalizarConMapa(s: string): { norm: string; pos: number[] } {
   let norm = "";
   const pos: number[] = [];
-  let espacio = false;
+  let separar = false;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (/\s/.test(c)) {
-      if (!espacio && norm.length > 0) {
-        norm += " ";
-        pos.push(i);
-      }
-      espacio = true;
+    if (/\p{M}/u.test(c)) continue; // tilde suelta: pertenece a la letra de antes
+    const base = c.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+    if (!/^[\p{L}\p{N}]+$/u.test(base)) {
+      separar = norm.length > 0;
       continue;
     }
-    espacio = false;
-    const eq = EQUIVALENTES[c] ?? c;
-    const min = eq.toLowerCase();
-    norm += min.length === 1 ? min : eq;
-    pos.push(i);
+    if (separar) {
+      norm += " ";
+      pos.push(i);
+      separar = false;
+    }
+    for (const letra of base) {
+      norm += letra;
+      pos.push(i);
+    }
   }
   return { norm, pos };
 }
@@ -295,11 +293,11 @@ function normalizar(s: string): string {
   return normalizarConMapa(s).norm.trim();
 }
 
-/** Trozos buscables de una cita: sin comillas de los bordes y partida donde trae «…» o "...". */
+/** Trozos buscables de una cita, partida donde trae «…» o "...". */
 function trozosDeCita(cita: string): string[] {
   return cita
     .split(/…|\.\.\./)
-    .map((t) => normalizar(t).replace(/^["'\s]+|["'\s]+$/g, ""))
+    .map((t) => normalizar(t))
     .filter((t) => t.length >= 6);
 }
 
@@ -315,10 +313,18 @@ function contar(haystack: string, aguja: string): number {
 
 export type UbicacionCita = { inicio: number; fin: number; veces: number };
 
+/** Grupos de n palabras seguidas de una lista, en orden. */
+function gruposDe(palabras: string[], n: number): string[] {
+  const res: string[] = [];
+  for (let i = 0; i + n <= palabras.length; i++) res.push(palabras.slice(i, i + n).join(" "));
+  return res;
+}
+
 /**
- * Busca una cita en el texto. Devuelve dónde empieza y termina (en el texto real) y cuántas veces aparece su primer
- * trozo. Si la cita junta varios trozos con «…», la marca va del primero al último. Si el primer trozo no aparece
- * entero, prueba con sus primeras y luego sus últimas 8 palabras (el análisis a veces retoca una palabra).
+ * Busca una cita en el texto. Devuelve dónde empieza y termina (en el texto real) y cuántas veces aparece lo que
+ * se usó para encontrarla. Si la cita junta varios trozos con «…», la marca va del primero al último (si están
+ * cerca). Si la cita no aparece tal cual (el análisis a veces cambia una palabra o resume), busca grupos de
+ * palabras seguidas de la cita y marca desde el primero que aparece hasta el último que aparece cerca.
  */
 export function buscarCita(texto: string, cita: string | undefined | null): UbicacionCita | null {
   if (!cita?.trim()) return null;
@@ -326,25 +332,63 @@ export function buscarCita(texto: string, cita: string | undefined | null): Ubic
   if (trozos.length === 0) return null;
   const { norm, pos } = normalizarConMapa(texto);
   const real = (desde: number, largo: number) => ({ inicio: pos[desde], fin: pos[desde + largo - 1] + 1 });
+  const terminar = (u: UbicacionCita): UbicacionCita => {
+    let fin = u.fin;
+    // La marca incluye las tildes sueltas de la última letra y, si la cita termina con un punto o una comilla,
+    // también esos signos.
+    while (fin < texto.length && /\p{M}/u.test(texto[fin])) fin++;
+    const cierre = cita.trim().match(/[.!?…;:»"”')\]]+$/)?.[0].length ?? 0;
+    for (let k = 0; k < cierre + 1 && fin < texto.length && /[.!?…;:»"”')\]]/.test(texto[fin]); k++) fin++;
+    return { ...u, fin };
+  };
 
-  const intentos = [trozos[0]];
-  const palabras = trozos[0].split(" ");
-  if (palabras.length > 10) {
-    intentos.push(palabras.slice(0, 8).join(" "), palabras.slice(-8).join(" "));
-  }
-  for (const aguja of intentos) {
-    const i = norm.indexOf(aguja);
-    if (i === -1) continue;
-    const primero = real(i, aguja.length);
-    let fin = primero.fin;
-    if (aguja === trozos[0] && trozos.length > 1) {
+  // 1) La cita tal cual (sin contar puntuación ni espacios).
+  const i = norm.indexOf(trozos[0]);
+  if (i !== -1) {
+    let fin = real(i, trozos[0].length).fin;
+    if (trozos.length > 1) {
       const ultimo = trozos[trozos.length - 1];
-      const j = norm.indexOf(ultimo, i + aguja.length);
+      const j = norm.indexOf(ultimo, i + trozos[0].length);
       // Solo si el último trozo está cerca (unas dos líneas): si los trozos están lejos, marcar todo lo de en medio
       // abarcaría párrafos enteros que no son la explicación, y "Pasar al texto" los borraría. Basta el primero.
-      if (j !== -1 && j - (i + aguja.length) <= 300) fin = real(j, ultimo.length).fin;
+      if (j !== -1 && j - (i + trozos[0].length) <= 300) fin = real(j, ultimo.length).fin;
     }
-    return { inicio: primero.inicio, fin, veces: contar(norm, aguja) };
+    return terminar({ inicio: pos[i], fin, veces: contar(norm, trozos[0]) });
+  }
+
+  // 2) Grupos de palabras de la cita: de 6 palabras y, si no, de 4.
+  const palabras = trozos.join(" ").split(" ");
+  const largoCita = trozos.join(" ").length;
+  for (const n of [6, 4]) {
+    if (palabras.length < n) continue;
+    const grupos = gruposDe(palabras, n);
+    const a = grupos.findIndex((g) => norm.includes(g));
+    if (a === -1) continue;
+    const ini = norm.indexOf(grupos[a]);
+    let finNorm = ini + grupos[a].length;
+    for (let b = grupos.length - 1; b > a; b--) {
+      const j = norm.indexOf(grupos[b], ini);
+      if (j !== -1 && j + grupos[b].length - ini <= largoCita * 1.5 + 60) {
+        finNorm = j + grupos[b].length;
+        break;
+      }
+    }
+    // Como la cita no está tal cual, la marca se lleva hasta el comienzo y el final de la frase donde cayó (si no
+    // queda mucho más larga que la cita), para que no quede marcado solo un pedazo del medio.
+    let inicio = pos[ini];
+    let fin = pos[finNorm - 1] + 1;
+    const tope = largoCita * 1.6 + 60;
+    let desde = inicio;
+    while (desde > 0 && !/[.!?…\n]/.test(texto[desde - 1])) desde--;
+    while (desde < inicio && /\s/.test(texto[desde])) desde++;
+    let hasta = fin;
+    while (hasta < texto.length && !/[.!?…\n]/.test(texto[hasta])) hasta++;
+    if (hasta < texto.length && texto[hasta] !== "\n") hasta++;
+    if (hasta - desde <= tope) {
+      inicio = desde;
+      fin = hasta;
+    }
+    return terminar({ inicio, fin, veces: contar(norm, grupos[a]) });
   }
   return null;
 }
@@ -389,6 +433,85 @@ export function unirCortesDeLinea(texto: string): { texto: string; unidos: numbe
     return `${antes} `;
   });
   return { texto: nuevo, unidos };
+}
+
+const CIERRA_FRASE = /[.!?…:;»"”')\]]$/;
+
+/**
+ * Ordena los párrafos de un texto pegado de un PDF o de una página web, donde cada línea se cortó a un ancho fijo.
+ * Une las líneas que siguen el mismo párrafo y deja una línea en blanco entre párrafos (y antes y después de cada
+ * subtítulo). Para saber si un corte después de un punto era el final de un párrafo o solo el borde de la línea,
+ * mira el largo: las líneas cortadas por el ancho miden casi lo mismo; la última de un párrafo suele ser más corta.
+ */
+export function ordenarParrafos(texto: string): { texto: string; unidos: number } {
+  const bloques = texto
+    .replace(/\r\n?/g, "\n")
+    .split(/\n[ \t]*\n+/)
+    .map((b) => b.split("\n").map((l) => l.trim()).filter(Boolean))
+    .filter((b) => b.length > 0);
+
+  // Ancho de corte: el largo típico de las líneas que se cortaron a mitad de frase (siguen con minúscula).
+  const cortadas: number[] = [];
+  for (const b of bloques) {
+    for (let k = 0; k < b.length - 1; k++) {
+      if (!CIERRA_FRASE.test(b[k]) && /^[\p{Ll}\d]/u.test(b[k + 1])) cortadas.push(b[k].length);
+    }
+  }
+  cortadas.sort((x, y) => x - y);
+  const ancho = cortadas.length >= 3 ? cortadas[Math.floor(cortadas.length / 2)] : 0;
+  const larga = (l: string) => ancho > 0 && l.length >= ancho * 0.8;
+
+  let unidos = 0;
+  const parrafos: string[] = [];
+  for (const b of bloques) {
+    let actual = b[0];
+    let ultimaLinea = b[0];
+    for (let k = 1; k < b.length; k++) {
+      const sig = b[k];
+      const sigueFrase = !CIERRA_FRASE.test(ultimaLinea) && /^[\p{Ll}\d,;:)»”"]/u.test(sig);
+      // Un subtítulo: línea corta, sin punto final, y lo que sigue empieza con mayúscula (o no sigue nada).
+      const esSubtitulo = (l: string, despues: string | undefined) =>
+        !CIERRA_FRASE.test(l) && !larga(l) && (despues === undefined || /^\p{Lu}/u.test(despues));
+      const cortadaPorAncho =
+        larga(ultimaLinea) && !esSubtitulo(ultimaLinea, sig) && !esSubtitulo(sig, b[k + 1]);
+      if (sigueFrase || cortadaPorAncho) {
+        actual += " " + sig;
+        unidos++;
+      } else {
+        parrafos.push(actual);
+        actual = sig;
+      }
+      ultimaLinea = sig;
+    }
+    parrafos.push(actual);
+  }
+  return { texto: parrafos.join("\n\n"), unidos };
+}
+
+/** Lleva cada rango de marcas de un texto viejo al texto nuevo después de una edición: lo de antes del cambio queda
+ * igual, lo de después se corre, y una marca que se editó por dentro se estira o se encoge con lo escrito. */
+export function moverRangos<T extends { inicio: number; fin: number }>(
+  viejo: string,
+  nuevo: string,
+  rangos: Record<string, T>
+): Record<string, T> {
+  if (viejo === nuevo) return rangos;
+  let p = 0;
+  const max = Math.min(viejo.length, nuevo.length);
+  while (p < max && viejo[p] === nuevo[p]) p++;
+  let s = 0;
+  while (s < max - p && viejo[viejo.length - 1 - s] === nuevo[nuevo.length - 1 - s]) s++;
+  const finViejo = viejo.length - s; // lo cambiado del texto viejo es [p, finViejo)
+  const finNuevo = nuevo.length - s; // y lo que quedó en su lugar es [p, finNuevo)
+  const delta = finNuevo - finViejo;
+  const res: Record<string, T> = {};
+  for (const [clave, r] of Object.entries(rangos)) {
+    // Lo que se escribe justo antes o justo después de una marca queda fuera de ella.
+    const inicio = r.inicio >= finViejo ? r.inicio + delta : r.inicio <= p ? r.inicio : p;
+    const fin = r.fin <= p ? r.fin : r.fin >= finViejo ? r.fin + delta : finNuevo;
+    res[clave] = { ...r, inicio, fin: Math.max(inicio, fin) };
+  }
+  return res;
 }
 
 /** true si dos textos solo difieren en espacios y saltos de línea. */

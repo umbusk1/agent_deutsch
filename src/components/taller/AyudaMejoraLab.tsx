@@ -26,30 +26,32 @@ export function AyudaMejoraLab() {
           if (e.target === ref.current) ref.current?.close();
         }}
       >
-        <h2 style={{ marginTop: 0 }}>Cómo usar MejoraLab</h2>
+        <div className="mlab-ayuda-cabeza">
+          <h2>Cómo usar MejoraLab</h2>
+          <button onClick={() => ref.current?.close()} aria-label="Cerrar la ayuda">
+            Cerrar
+          </button>
+        </div>
         <ol>
           <li>
-            <strong>Tu texto está a la derecha.</strong> Lo puedes corregir ahí mismo, como en cualquier editor.
+            <strong>Tu texto está a la derecha.</strong> Lo corriges ahí mismo, como en cualquier editor. Todo se
+            guarda solo mientras escribes.
           </li>
           <li>
-            <strong>Las frases en color son los puntos flojos</strong> que encontró el análisis. A la izquierda, a la
-            misma altura, está la tarjeta que explica cada uno.
+            <strong>Las frases en color son los puntos flojos.</strong> A la izquierda, a la misma altura, está la
+            tarjeta que explica cada uno. Si corriges una frase, su tarjeta la sigue.
           </li>
           <li>
-            <strong>Toca una tarjeta para abrirla.</strong> Verás qué falla, una sugerencia y, si quieres, el detalle
-            del análisis. También puedes tocar una frase en color en el texto.
+            <strong>Toca una tarjeta para abrirla</strong> (o toca la frase en color). Verás qué falla y una
+            sugerencia.
           </li>
           <li>
-            <strong>Prueba un arreglo, si quieres.</strong> En las explicaciones y los pasajes puedes escribir cómo lo
-            dirías y pulsar «Probar mi arreglo» (cuesta unos centavos). Si el resultado te convence, «Pasar al texto»
-            pone tu arreglo en el lugar de la frase.
+            <strong>Si quieres, prueba un arreglo.</strong> En las explicaciones y los pasajes, «Probar mi arreglo»
+            revisa cómo lo dirías (cuesta unos centavos) y «Pasar al texto» lo pone en el lugar de la frase.
           </li>
           <li>
-            <strong>Guarda cuando quieras.</strong> «Guardar borrador» no cuesta nada y puedes volver otro día.
-          </li>
-          <li>
-            <strong>Cuando el texto esté listo,</strong> pulsa «Analizar como versión nueva». Se analiza todo desde
-            cero (unos US$0,50) y después puedes ver qué cambió respecto a esta versión.
+            <strong>Cuando el texto esté listo,</strong> pulsa «Analizar como versión nueva» (unos US$0,50). Después
+            puedes ver qué cambió.
           </li>
         </ol>
         <h3>Qué significa cada color</h3>
