@@ -541,8 +541,24 @@ button:disabled {
 }
 
 .biblioteca-fila-info {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+/* La fila pasa las etiquetas y los botones abajo cuando no caben junto al título (dic 2026). */
+.biblioteca-fila {
+  flex-wrap: wrap;
+}
+.biblioteca-fila-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+.biblioteca-fila-acciones .badge {
+  white-space: nowrap;
 }
 
 .avatar {

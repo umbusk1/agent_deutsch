@@ -406,6 +406,9 @@ export default function Biblioteca() {
                         </div>
                       )}
                     </div>
+                    {/* Etiquetas y botones en su propio bloque, que pasa a la línea de abajo si no cabe: así el título
+                        nunca se aprieta hasta quedar una palabra por línea. */}
+                    <div className="biblioteca-fila-acciones">
                     <span className="badge">
                       {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
                       {item.problemasConExplicacion} con explicación
@@ -442,6 +445,7 @@ export default function Biblioteca() {
                           🗑
                         </button>
                       ))}
+                    </div>
                   </div>
                 )
               )}
