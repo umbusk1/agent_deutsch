@@ -1,15 +1,19 @@
 import { NextResponse } from "next/server";
 import { eliminarComparacion, obtenerComparacion } from "@/lib/comparaciones";
-import { findUser } from "@/lib/users";
+import { findUser, puedeVer, usuarioDelPedido } from "@/lib/users";
 
 export const maxDuration = 30;
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const registro = await obtenerComparacion(id);
     if (!registro) {
       return NextResponse.json({ error: "Comparación no encontrada." }, { status: 404 });
+    }
+    // Sesiones por usuario: la comparación solo la ve quien la hizo, o un admin.
+    if (!puedeVer(usuarioDelPedido(request), registro.creadoPor)) {
+      return NextResponse.json({ error: "Esta comparación es de otra persona." }, { status: 403 });
     }
     return NextResponse.json(registro);
   } catch (error) {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { actualizarAnalisis, eliminarAnalisis, obtenerAnalisis } from "@/lib/analisis";
-import { findUser } from "@/lib/users";
+import { findUser, puedeVer } from "@/lib/users";
 
 export const maxDuration = 30;
 
@@ -11,9 +11,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!registro) {
       return NextResponse.json({ error: "Análisis no encontrado." }, { status: 404 });
     }
-    // La lista de arreglos del supervisor es una herramienta interna: solo la ve un admin.
     const rawUsername = request.headers.get("x-au-user");
     const user = rawUsername ? findUser(decodeURIComponent(rawUsername)) : undefined;
+    // Sesiones por usuario: el reporte solo lo ve quien hizo el análisis, o un admin.
+    if (!puedeVer(user, registro.usuario)) {
+      return NextResponse.json({ error: "Este análisis es de otra persona." }, { status: 403 });
+    }
+    // La lista de arreglos del supervisor es una herramienta interna: solo la ve un admin.
     if (user?.role !== "admin") {
       const { supervision: _oculta, ...visible } = registro;
       void _oculta;

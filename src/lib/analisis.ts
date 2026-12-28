@@ -223,7 +223,8 @@ export async function guardarAnalisis(input: GuardarAnalisisInput): Promise<Anal
 
 /** Lista para la Biblioteca: más reciente primero por fecha de PUBLICACIÓN (mismo criterio que el índice
  * de guardarAnalisis), sin los campos pesados (reporte/tripletas) que solo hacen falta al ver el detalle. */
-export async function listarAnalisis(): Promise<AnalisisResumen[]> {
+/** Los análisis de la Biblioteca. Con `usuario`, solo los de esa persona (sesiones por usuario, dic 2026). */
+export async function listarAnalisis(usuario?: string): Promise<AnalisisResumen[]> {
   const redis = getRedis();
   const ids = await redis.zrange<string[]>(INDEX_KEY, 0, -1, { rev: true });
   if (ids.length === 0) return [];
@@ -233,10 +234,11 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
   // Lo revisado después de guardar cada versión de seguimiento (con «Evaluar el cambio»), para que la Biblioteca
   // muestre cuántas están resueltas hoy y no solo al guardarse.
   const porId = new Map(validos.map((r) => [r.id, r]));
-  const revisados = await obtenerSeguimientos(validos.filter((r) => r.seguimiento).map((r) => r.id));
+  const visibles = usuario === undefined ? validos : validos.filter((r) => r.usuario === usuario);
+  const revisados = await obtenerSeguimientos(visibles.filter((r) => r.seguimiento).map((r) => r.id));
 
   return Promise.all(
-    validos.map(async (r) => {
+    visibles.map(async (r) => {
       const fragilIds = (r.veredictos ?? [])
         .filter((v) => esMejorable(v.veredicto))
         .map((v) => v.explicacionId);

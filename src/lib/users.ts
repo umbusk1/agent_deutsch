@@ -34,3 +34,17 @@ export function getUsers(): AppUser[] {
 export function findUser(username: string): AppUser | undefined {
   return getUsers().find((u) => u.username === username);
 }
+
+/** El usuario que hace el pedido (el proxy lo pone en el encabezado x-au-user después de iniciar sesión). */
+export function usuarioDelPedido(request: Request): AppUser | undefined {
+  const raw = request.headers.get("x-au-user");
+  return raw ? findUser(decodeURIComponent(raw)) : undefined;
+}
+
+/**
+ * Sesiones por usuario (dic 2026, pedido de Moisés): cada persona ve solo lo suyo. Un admin puede ver lo de todos,
+ * para revisar lo que hicieron los demás.
+ */
+export function puedeVer(user: AppUser | undefined, dueno: string | undefined): boolean {
+  return Boolean(user && (user.username === dueno || user.role === "admin"));
+}

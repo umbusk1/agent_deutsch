@@ -62,13 +62,16 @@ export default function Biblioteca() {
   const [comparing, setComparing] = useState(false);
   const [compareError, setCompareError] = useState<string | null>(null);
 
+  // Sesiones por usuario (dic 2026): cada persona ve lo suyo; un admin puede ver lo de todos con un botón.
+  const [verTodos, setVerTodos] = useState(false);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ metaFecha: "", metaAutor: "", metaMedio: "", metaTitulo: "" });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  function cargarAnalisis() {
-    return fetch("/api/analisis")
+  function cargarAnalisis(todos = verTodos) {
+    return fetch(todos ? "/api/analisis?todos=1" : "/api/analisis")
       .then((res) => res.json())
       .then((data) => {
         if (data.error) setError(data.error);
@@ -77,8 +80,8 @@ export default function Biblioteca() {
       .catch(() => setError("No se pudo cargar la biblioteca."));
   }
 
-  function cargarComparaciones() {
-    return fetch("/api/comparacion")
+  function cargarComparaciones(todos = verTodos) {
+    return fetch(todos ? "/api/comparacion?todos=1" : "/api/comparacion")
       .then((res) => res.json())
       .then((data) => {
         if (data.error) setError(data.error);
@@ -87,9 +90,20 @@ export default function Biblioteca() {
       .catch(() => setError("No se pudo cargar las comparaciones."));
   }
 
+  function alternarVerTodos() {
+    const nuevo = !verTodos;
+    setVerTodos(nuevo);
+    setAnalisis(null);
+    setComparaciones(null);
+    setSelected(new Set());
+    cargarAnalisis(nuevo);
+    cargarComparaciones(nuevo);
+  }
+
+  // Solo al abrir la página; después, «Ver los de todos» vuelve a cargar las listas.
   useEffect(() => {
-    cargarAnalisis();
-    cargarComparaciones();
+    cargarAnalisis(false);
+    cargarComparaciones(false);
 
     fetch("/api/usage")
       .then((res) => res.json())
@@ -107,6 +121,7 @@ export default function Biblioteca() {
         if (!data.error) setCupoComparaciones(data);
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // De más a menos reciente según cuándo se analizó (dic 2026, pedido de Moisés). Antes se ordenaba por la fecha de
@@ -311,6 +326,11 @@ export default function Biblioteca() {
         >
           Comparaciones
         </button>
+        {identidad?.isAdmin && (
+          <button type="button" onClick={alternarVerTodos} style={{ marginLeft: "auto" }}>
+            {verTodos ? "Ver solo los míos" : "Ver los de todos"}
+          </button>
+        )}
       </div>
 
       {error && <div className="error-banner">{error}</div>}
