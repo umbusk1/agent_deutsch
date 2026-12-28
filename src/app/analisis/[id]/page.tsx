@@ -8,6 +8,7 @@ import { descargarReporteHtml } from "@/lib/descargaReporte";
 import { describirConsumoPasos } from "@/lib/consumo";
 import { SupervisionAdmin } from "@/components/SupervisionAdmin";
 import { ResultadoSeguimiento } from "@/components/taller/ResultadoSeguimiento";
+import { AvisoMejoraLab, marcarAvisoMejoraLab } from "@/components/AvisoMejoraLab";
 
 function download(filename: string, content: string) {
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -48,6 +49,12 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
 
   return (
     <div className="container">
+      {/* La invitación a MejoraLab al salir del reporte: solo para el autor y en el reporte inicial (una versión
+          de seguimiento ya viene de MejoraLab). */}
+      <AvisoMejoraLab
+        analisisId={registro?.id ?? null}
+        activo={Boolean(registro?.texto && registro.usuario === usuarioActual && !registro.seguimiento)}
+      />
       {error && <div className="error-banner">{error}</div>}
       {!registro && !error && <p className="loading">Cargando análisis...</p>}
 
@@ -82,16 +89,6 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
           {/* La ruta GET solo manda la lista del supervisor a un admin. */}
           {registro.supervision && <SupervisionAdmin supervision={registro.supervision} />}
           <div className="actions">
-            {/* MejoraLab (Sprint 5): corregir el texto con los puntos flojos a la vista, probar arreglos y
-                analizarlo como versión nueva. Solo el autor (el servidor lo vuelve a comprobar). */}
-            {registro.texto && registro.usuario === usuarioActual && (
-              <button
-                className={registro.seguimiento ? "primary" : undefined}
-                onClick={() => router.push(`/analisis/${registro.id}/mejoralab`)}
-              >
-                {registro.seguimiento ? "Seguir corrigiendo en MejoraLab" : "Abrir MejoraLab"}
-              </button>
-            )}
             <button
               onClick={() =>
                 download(
@@ -105,7 +102,6 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
               Descargar solo texto (.md)
             </button>
             <button
-              className={registro.seguimiento ? undefined : "primary"}
               onClick={() =>
                 descargarReporteHtml(
                   reporteRef.current,
@@ -119,6 +115,19 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
             >
               Descargar reporte con mapa
             </button>
+            {/* MejoraLab (Sprint 5): corregir el texto con los puntos flojos a la vista, probar arreglos y
+                analizarlo como versión nueva. Solo el autor (el servidor lo vuelve a comprobar). */}
+            {registro.texto && registro.usuario === usuarioActual && (
+              <button
+                className="primary"
+                onClick={() => {
+                  marcarAvisoMejoraLab(registro.id);
+                  router.push(`/analisis/${registro.id}/mejoralab`);
+                }}
+              >
+                {registro.seguimiento ? "Seguir corrigiendo en MejoraLab" : "Abrir MejoraLab"}
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -43,6 +43,11 @@ export function descargarReporteHtml(contenedor: HTMLElement | null, titulo: str
   const copia = contenedor.cloneNode(true) as HTMLElement;
   // Los botones de ayuda "?" no sirven fuera de la app.
   copia.querySelectorAll("button").forEach((b) => b.remove());
+  // Un mapa ampliado con la lupa vuelve a su tamaño normal en el archivo.
+  copia.querySelectorAll("svg[data-mapa-zoom]").forEach((svg) => {
+    svg.setAttribute("width", "100%");
+    svg.removeAttribute("style");
+  });
   const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
