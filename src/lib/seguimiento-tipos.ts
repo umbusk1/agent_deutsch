@@ -15,9 +15,12 @@ export type ResultadoSeguimiento = {
   /** La frase tal como estaba cuando se revisó. Una observación resuelta sigue resuelta mientras su frase no cambie,
    * aunque se toque otra parte del mismo párrafo. */
   fraseRevisada?: string;
+  /** El párrafo con el de antes y el de después, tal como estaban cuando se evaluó (dic 2026). «Evaluar el cambio»
+   * aparece cuando esto cambia: a veces lo que arregla una tarjeta es agregar algo justo antes o después. */
+  zonaRevisada?: string;
   /** Si no quedó resuelto: un ejemplo concreto de qué haría falta (dic 2026). */
   ejemplo?: string;
-  /** true si el autor pidió a propósito volver a revisarlo («Revisar de nuevo este punto»). Solo entonces un
+  /** true si el autor pidió a propósito volver a evaluarlo («Evaluarla de nuevo»). Solo entonces un
    * resultado nuevo puede quitarle el «Resuelto» que tuvo en una versión anterior. */
   forzado?: boolean;
   /** true si el «Resuelto» se recuperó de una versión anterior (ver conHistorial en la ruta). */
@@ -30,6 +33,19 @@ export type RondaSeguimiento = { fecha: string; revisados: number };
 export type Seguimiento = {
   rondas: RondaSeguimiento[];
   resultados: Record<string, ResultadoSeguimiento>;
+  /** Sugerencias escritas aparte para las tarjetas que el análisis dejó sin una (dic 2026). Se piden una sola vez
+   * por texto y pasan a cada versión nueva junto con lo demás. */
+  sugerencias?: Record<string, string>;
+};
+
+/** Lo que la página manda por cada tarjeta que necesita una sugerencia. */
+export type TarjetaSinSugerencia = {
+  clave: string;
+  titulo: string;
+  resumen: string;
+  porQue: string;
+  frase: string;
+  parrafo: string;
 };
 
 /** Lo que la página manda por cada observación que cambió desde la última revisión. */
@@ -47,6 +63,8 @@ export type ObservacionParaRevisar = {
   fraseActual: string;
   /** El párrafo de ahora donde está (o estaba) la frase. */
   parrafoActual: string;
+  /** El párrafo de ahora con el de antes y el de después. */
+  zonaActual?: string;
   /** Lo que dijo la revisión anterior de este mismo punto, si la hubo: así no se contradice. */
   estadoAnterior?: EstadoSeguimiento | null;
   comentarioAnterior?: string;
@@ -71,6 +89,14 @@ export function parrafoEn(texto: string, inicio: number, fin: number): { inicio:
   const despues = texto.indexOf("\n\n", fin);
   const hasta = despues === -1 ? texto.length : despues;
   return { inicio: desde, fin: Math.max(desde, hasta) };
+}
+
+/** El párrafo del rango junto con el párrafo de antes y el de después (los que existan). */
+export function zonaEn(texto: string, inicio: number, fin: number): { inicio: number; fin: number } {
+  const p = parrafoEn(texto, inicio, fin);
+  const antes = p.inicio >= 2 ? parrafoEn(texto, p.inicio - 2, p.inicio - 2) : p;
+  const despues = p.fin + 2 <= texto.length ? parrafoEn(texto, p.fin + 2, p.fin + 2) : p;
+  return { inicio: Math.min(antes.inicio, p.inicio), fin: Math.max(despues.fin, p.fin) };
 }
 
 export function normalizarEspacios(s: string): string {

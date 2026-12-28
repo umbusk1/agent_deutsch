@@ -34,8 +34,9 @@ export function AyudaMejoraLab() {
         </div>
         <ol>
           <li>
-            <strong>Tu texto está a la derecha.</strong> Lo corriges ahí mismo, como en cualquier editor. Todo se
-            guarda solo mientras escribes.
+            <strong>Tu texto está a la derecha y lo cambias tú.</strong> Lo corriges ahí mismo, como en cualquier
+            editor, y todo se guarda solo mientras escribes. El agente nunca cambia tu texto: solo lo lee y evalúa lo
+            que tú cambiaste.
           </li>
           <li>
             <strong>Las frases en color son los puntos de mejora.</strong> A la izquierda, a la misma altura, está la
@@ -43,17 +44,25 @@ export function AyudaMejoraLab() {
           </li>
           <li>
             <strong>Toca una tarjeta para abrirla</strong> (o toca la frase en color). Verás qué falla y una
-            sugerencia.
+            sugerencia del tipo de cambio que lo resolvería.
           </li>
           <li>
             <strong>Si quieres, prueba un arreglo.</strong> En las explicaciones y los pasajes, «Probar mi arreglo»
             revisa cómo lo dirías (cuesta unos centavos) y «Pasar al texto» lo pone en el lugar de la frase.
           </li>
           <li>
-            <strong>Después de corregir, pulsa «Revisar mis cambios».</strong> Mira solo las observaciones que
-            tocaste, te dice cuáles quedaron resueltas y guarda tu texto como versión nueva en la Biblioteca (cuesta
-            unos centavos). No agrega observaciones nuevas: la
-            lista de la primera revisión es la única, así que solo puede achicarse.
+            <strong>Cuando cambias algo cerca de una tarjeta, aparece «Evaluar el cambio».</strong> Cuenta como cerca
+            el párrafo de la frase y los párrafos de al lado. El botón evalúa solo esa tarjeta (1 o 2 centavos): si
+            quedó resuelta, te dice por qué; si no, te dice qué falta y te da un ejemplo. No crea una versión nueva.
+          </li>
+          <li>
+            <strong>«Revisar mis cambios» evalúa todo de una vez.</strong> Mira todas las tarjetas donde cambiaste
+            algo y guarda tu texto como versión nueva en la Biblioteca (unos centavos). No agrega observaciones nuevas:
+            la lista de la primera revisión es la única, así que solo puede achicarse.
+          </li>
+          <li>
+            <strong>Lo resuelto queda resuelto.</strong> Si una tarjeta quedó resuelta y no estás de acuerdo, ábrela y
+            pulsa «Evaluarla de nuevo».
           </li>
           <li>
             <strong>La «Revisión completa» es aparte.</strong> Analiza todo desde cero como versión nueva (unos

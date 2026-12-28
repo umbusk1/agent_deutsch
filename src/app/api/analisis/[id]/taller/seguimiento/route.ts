@@ -70,6 +70,8 @@ function limpiarObservaciones(valor: unknown): ObservacionParaRevisar[] {
       parrafoOriginal: texto(r.parrafoOriginal),
       fraseActual: texto(r.fraseActual),
       parrafoActual: texto(r.parrafoActual),
+      // Tres párrafos pueden pasar del tope de un campo; se guarda entera para compararla después tal cual.
+      zonaActual: typeof r.zonaActual === "string" && r.zonaActual ? r.zonaActual.slice(0, 3 * MAX_CAMPO) : undefined,
       estadoAnterior: ESTADOS.includes(r.estadoAnterior as EstadoSeguimiento)
         ? (r.estadoAnterior as EstadoSeguimiento)
         : null,
@@ -180,6 +182,7 @@ async function pedirRevision(textoActual: string, observaciones: ObservacionPara
       ejemplo: estado !== "resuelto" && typeof ejemplo === "string" ? ejemplo.trim() : "",
       parrafoRevisado: o.parrafoActual,
       fraseRevisada: o.fraseActual,
+      ...(o.zonaActual ? { zonaRevisada: o.zonaActual } : {}),
       ...(o.forzado ? { forzado: true } : {}),
       revisadoEn: ahora,
     });
@@ -238,7 +241,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     );
   }
 
-  // «Pedir una forma de resolverlo» / «Revisar de nuevo este punto» (dic 2026): revisa UNA tarjeta enseguida, sin crear
+  // «Evaluar el cambio» / «Evaluarla de nuevo» (dic 2026): evalúa UNA tarjeta enseguida, sin crear
   // versión nueva. El resultado queda guardado en esta misma versión.
   if (body?.soloUna === true) {
     if (observaciones.length !== 1) {

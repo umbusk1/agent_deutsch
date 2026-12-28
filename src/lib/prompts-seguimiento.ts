@@ -1,4 +1,4 @@
-import type { ObservacionParaRevisar } from "./seguimiento-tipos";
+import type { ObservacionParaRevisar, TarjetaSinSugerencia } from "./seguimiento-tipos";
 
 // Revisión de seguimiento de MejoraLab: juzga SOLO las observaciones que ya se le hicieron al texto. Es a propósito
 // mucho más estrecha que el análisis: el autor pidió que la lista de la 1ra corrida sea la única, y que las
@@ -22,6 +22,10 @@ Reglas:
 - "ejemplo": si no está resuelto, da UN ejemplo concreto de cómo podría quedar resuelto, en una o dos frases: por ejemplo, una oración que el autor podría agregar o la forma en que podría reescribir la frase. Que sea un ejemplo de texto, no una nueva explicación del problema, y distinto de la sugerencia que ya se le dio. Es una idea para guiarlo, con sus propias palabras del texto cuando se pueda. Si está resuelto, deja "ejemplo" vacío ("").
 - Devuelve exactamente una respuesta por cada observación, con su misma clave.`;
 
+function normal(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
+}
+
 export function seguimientoUser(textoActual: string, observaciones: ObservacionParaRevisar[]): string {
   const lista = observaciones
     .map((o, i) =>
@@ -37,6 +41,9 @@ export function seguimientoUser(textoActual: string, observaciones: ObservacionP
           ? `La misma frase ahora: «${o.fraseActual}»`
           : "La frase señalada ya no está: el autor la borró o la reescribió por completo.",
         `Párrafo de ahora:\n«${o.parrafoActual}»`,
+        o.zonaActual && normal(o.zonaActual) !== normal(o.parrafoActual)
+          ? `El mismo párrafo con el de antes y el de después (lo que arregla la observación puede estar ahí, por ejemplo una oración agregada justo antes):\n«${o.zonaActual}»`
+          : "",
         o.estadoAnterior
           ? `Revisión anterior de este punto: ${o.estadoAnterior}${o.comentarioAnterior ? `. Dijiste: «${o.comentarioAnterior}»` : ""}`
           : "",
@@ -75,5 +82,66 @@ export const seguimientoSchema = {
     },
   },
   required: ["resultados"],
+  additionalProperties: false,
+};
+
+// Sugerencias para las tarjetas que el análisis dejó sin una (dic 2026, pedido de Moisés: cada tarjeta trae siempre
+// una sugerencia del tipo de cambio que la resolvería). Se piden una sola vez por texto.
+
+export const sugerenciasSystem = `Eres el tutor de un taller de escritura.
+
+El autor tiene una lista de observaciones sobre su artículo. Algunas no traen una sugerencia de cómo resolverlas. Tu trabajo es escribir, para cada una, una sugerencia concreta del tipo de cambio que la resolvería.
+
+Reglas:
+- Una o dos frases cortas, dirigidas al autor, tratándolo de "tú" (nunca de "vos"), en español neutro.
+- Di qué tipo de cambio haría falta: qué agregar, quitar o reescribir, y dónde si ayuda (por ejemplo, "justo antes de esta frase"). Que sea concreto para este texto, no un consejo general.
+- No escribas el texto por el autor: la sugerencia orienta, el autor decide las palabras.
+- No repitas la observación con otras palabras: el autor ya la tiene a la vista.
+- Sin jerga técnica: no uses palabras como "pieza", "variante", "mecanismo", "eslabón" ni códigos como E1 o A3.
+- Devuelve exactamente una sugerencia por cada observación, con su misma clave.`;
+
+export function sugerenciasUser(textoActual: string, tarjetas: TarjetaSinSugerencia[]): string {
+  const lista = tarjetas
+    .map((t, i) =>
+      [
+        `### Observación ${i + 1} (clave: ${t.clave})`,
+        `Tipo: ${t.titulo}`,
+        `Qué falla: ${t.resumen}`,
+        t.porQue ? `Por qué: ${t.porQue}` : "",
+        `Frase señalada: «${t.frase}»`,
+        `Párrafo donde está:\n«${t.parrafo}»`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    )
+    .join("\n\n");
+
+  return `Texto completo, solo como contexto:
+<texto>
+${textoActual}
+</texto>
+
+Observaciones que necesitan una sugerencia:
+
+${lista}`;
+}
+
+export const sugerenciasSchema = {
+  type: "object" as const,
+  properties: {
+    sugerencias: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          clave: { type: "string" },
+          sugerencia: { type: "string" },
+        },
+        required: ["clave", "sugerencia"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["sugerencias"],
   additionalProperties: false,
 };

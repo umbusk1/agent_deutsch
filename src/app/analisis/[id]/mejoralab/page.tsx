@@ -26,7 +26,9 @@ import {
   ETIQUETAS_SEGUIMIENTO,
   normalizarEspacios,
   parrafoEn,
+  zonaEn,
   type ObservacionParaRevisar,
+  type TarjetaSinSugerencia,
   type ResultadoSeguimiento,
   type Seguimiento,
 } from "@/lib/seguimiento-tipos";
@@ -53,13 +55,19 @@ const SEPARACION = 10; // píxeles entre dos tarjetas del margen
 const ESPERA_GUARDADO = 1500; // milisegundos sin escribir antes de guardar solo
 
 type Rango = { inicio: number; fin: number };
+
+/** Lo que se compara para saber si cambió la zona de una tarjeta. Mismo tope que guarda el servidor. */
+const TOPE_ZONA = 12_000;
+function zonaComparable(s: string): string {
+  return normalizarEspacios(s.slice(0, TOPE_ZONA));
+}
 type Respaldo = { texto: string; en: string; rangos?: Record<string, Rango> };
 
 /** Cómo está cada observación respecto de la revisión de seguimiento. */
 type EstadoPunto =
   | { tipo: "sin_cambios" }
   | { tipo: "revisado"; resultado: ResultadoSeguimiento; cambiadaDespues?: boolean }
-  | { tipo: "por_revisar"; observacion: ObservacionParaRevisar }
+  | { tipo: "por_revisar"; observacion: ObservacionParaRevisar; anterior?: ResultadoSeguimiento }
   | { tipo: "sin_base" };
 
 /** Copia del borrador en este navegador: se escribe con cada cambio, antes de que llegue al servidor. */
@@ -137,7 +145,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const [activa, setActiva] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [pruebas, setPruebas] = useState<Set<string>>(new Set());
-  // La tarjeta que se está revisando sola («Pedir una forma de resolverlo» / «Revisar de nuevo este punto»).
+  // La tarjeta que se está evaluando sola («Evaluar el cambio» / «Evaluarla de nuevo»).
   const [revisandoUna, setRevisandoUna] = useState<string | null>(null);
   const [errorUna, setErrorUna] = useState<{ clave: string; texto: string } | null>(null);
   const [cambiosAbiertos, setCambiosAbiertos] = useState(false);
@@ -146,6 +154,9 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   // true si se llega aquí justo después de «Revisar mis cambios» (la revisión creó esta versión).
   const [recienRevisada, setRecienRevisada] = useState(false);
   const [avisoRevision, setAvisoRevision] = useState<string | null>(null);
+  // Sugerencias que se están escribiendo para las tarjetas que no traían una.
+  const [escribiendoSugerencias, setEscribiendoSugerencias] = useState(false);
+  const sugerenciasPedidas = useRef(false);
 
   const editorRef = useRef<EditorMarcadoHandle>(null);
   const editorCajaRef = useRef<HTMLDivElement>(null);
@@ -297,7 +308,15 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
     return () => window.removeEventListener("beforeunload", avisar);
   }, [sinGuardar]);
 
-  const puntosBase = useMemo(() => armarPuntosFlojos(hallazgos, registro?.mapa), [hallazgos, registro?.mapa]);
+  // Cada tarjeta trae siempre una sugerencia (dic 2026): la del análisis o, si no tenía, la que se escribió aparte.
+  const sugerenciasExtra = seguimiento.sugerencias;
+  const puntosBase = useMemo(
+    () =>
+      armarPuntosFlojos(hallazgos, registro?.mapa).map((p) =>
+        p.sugerencia || !sugerenciasExtra?.[p.clave] ? p : { ...p, sugerencia: sugerenciasExtra[p.clave] }
+      ),
+    [hallazgos, registro?.mapa, sugerenciasExtra]
+  );
 
   // Rango de cada punto: el que se viene siguiendo o, si todavía no tiene, el que da la búsqueda de su cita.
   const rangosEfectivos = useMemo(() => {
@@ -342,6 +361,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       if (!rBase || !r) return null;
       const pb = parrafoEn(textoBase, rBase.inicio, rBase.fin);
       const pa = parrafoEn(texto, r.inicio, r.fin);
+      const za = zonaEn(texto, r.inicio, r.fin);
       const guardado = seguimiento.resultados[p.clave];
       return {
         estadoAnterior: guardado?.estado ?? null,
@@ -357,13 +377,15 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         parrafoOriginal: datosSeguimiento?.originales[p.clave]?.parrafo ?? textoBase.slice(pb.inicio, pb.fin),
         fraseActual: texto.slice(r.inicio, r.fin),
         parrafoActual: texto.slice(pa.inicio, pa.fin),
+        zonaActual: texto.slice(za.inicio, za.fin).slice(0, TOPE_ZONA),
       };
     },
     [rangoBase, rangosEfectivos, textoBase, texto, seguimiento, datosSeguimiento]
   );
 
   // Revisión de seguimiento: la lista de observaciones es la de esta corrida y no crece. Cada observación está sin
-  // cambios (su párrafo sigue igual), ya revisada (y su párrafo no se volvió a tocar), o cambiada y por revisar.
+  // cambios, ya evaluada (y no se volvió a tocar cerca), o cambiada y por evaluar. "Cerca" es su párrafo con el de antes
+  // y el de después (dic 2026): a veces lo que arregla una tarjeta es una oración agregada justo antes o después.
   const estados = useMemo(() => {
     const res: Record<string, EstadoPunto> = {};
     for (const p of puntosBase) {
@@ -373,40 +395,83 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         res[p.clave] = { tipo: "sin_base" };
         continue;
       }
-      const pb = parrafoEn(textoBase, rBase.inicio, rBase.fin);
       const pa = parrafoEn(texto, r.inicio, r.fin);
-      const parrafoOriginal = textoBase.slice(pb.inicio, pb.fin);
+      const za = zonaEn(texto, r.inicio, r.fin);
+      const zb = zonaEn(textoBase, rBase.inicio, rBase.fin);
       const parrafoActual = texto.slice(pa.inicio, pa.fin);
+      const zonaActual = zonaComparable(texto.slice(za.inicio, za.fin));
       const guardado = seguimiento.resultados[p.clave];
       const fraseActual = texto.slice(r.inicio, r.fin);
-      const sigueValiendo =
-        guardado &&
-        (normalizarEspacios(guardado.parrafoRevisado) === normalizarEspacios(parrafoActual) ||
-          (guardado.estado === "resuelto" &&
-            guardado.fraseRevisada !== undefined &&
-            fraseActual.trim() !== "" &&
-            normalizarEspacios(guardado.fraseRevisada) === normalizarEspacios(fraseActual)));
-      // Candado (dic 2026): lo resuelto queda resuelto aunque cambies su párrafo o su frase. Solo se revisa otra vez
-      // si lo pides con «Revisar de nuevo este punto».
-      const candado = guardado?.estado === "resuelto";
-      if (guardado && (sigueValiendo || candado)) {
+      if (guardado?.estado === "resuelto") {
+        // Candado: lo resuelto queda resuelto aunque cambies su párrafo o su frase. Solo se evalúa otra vez si lo
+        // pides con «Evaluarla de nuevo».
         res[p.clave] = {
           tipo: "revisado",
           resultado: guardado,
           cambiadaDespues:
-            candado &&
-            !sigueValiendo &&
             guardado.fraseRevisada !== undefined &&
+            fraseActual.trim() !== "" &&
             normalizarEspacios(guardado.fraseRevisada) !== normalizarEspacios(fraseActual),
         };
-      } else if (normalizarEspacios(parrafoOriginal) === normalizarEspacios(parrafoActual)) {
-        res[p.clave] = { tipo: "sin_cambios" };
-      } else {
-        res[p.clave] = { tipo: "por_revisar", observacion: observacionDe(p)! };
+        continue;
       }
+      if (guardado) {
+        // Una evaluación vieja (antes de dic 2026) solo guardó el párrafo: se compara con él.
+        const igual =
+          guardado.zonaRevisada !== undefined
+            ? zonaComparable(guardado.zonaRevisada) === zonaActual
+            : normalizarEspacios(guardado.parrafoRevisado) === normalizarEspacios(parrafoActual);
+        res[p.clave] = igual
+          ? { tipo: "revisado", resultado: guardado }
+          : { tipo: "por_revisar", observacion: observacionDe(p)!, anterior: guardado };
+        continue;
+      }
+      res[p.clave] =
+        zonaComparable(textoBase.slice(zb.inicio, zb.fin)) === zonaActual
+          ? { tipo: "sin_cambios" }
+          : { tipo: "por_revisar", observacion: observacionDe(p)! };
     }
     return res;
   }, [puntosBase, texto, rangosEfectivos, seguimiento, rangoBase, textoBase, observacionDe]);
+
+  // Sugerencias para las tarjetas que el análisis dejó sin una: se piden una sola vez, al abrir MejoraLab.
+  useEffect(() => {
+    if (cargando || sugerenciasPedidas.current || !datos) return;
+    const faltan: TarjetaSinSugerencia[] = puntosBase
+      .filter((p) => !p.sugerencia)
+      .map((p) => {
+        const rBase = rangoBase(p);
+        const pb = rBase ? parrafoEn(textoBase, rBase.inicio, rBase.fin) : null;
+        return {
+          clave: p.clave,
+          titulo: p.titulo,
+          resumen: p.resumen,
+          porQue: p.porQue,
+          frase: datosSeguimiento?.originales[p.clave]?.frase ?? (rBase ? textoBase.slice(rBase.inicio, rBase.fin) : p.cita),
+          parrafo: datosSeguimiento?.originales[p.clave]?.parrafo ?? (pb ? textoBase.slice(pb.inicio, pb.fin) : ""),
+        };
+      });
+    if (faltan.length === 0) return;
+    sugerenciasPedidas.current = true;
+    (async () => {
+      setEscribiendoSugerencias(true);
+      try {
+        const res = await fetch(`/api/analisis/${id}/taller/sugerencias`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texto: textoBase, tarjetas: faltan }),
+        });
+        const data = (res.headers.get("content-type") ?? "").includes("application/json")
+          ? await res.json()
+          : await leerSse<{ sugerencias: Record<string, string> }>(res);
+        if (data?.sugerencias) setSeguimiento((prev) => ({ ...prev, sugerencias: { ...prev.sugerencias, ...data.sugerencias } }));
+      } catch {
+        // Sin sugerencia la tarjeta funciona igual; se vuelve a intentar la próxima vez que abras MejoraLab.
+      } finally {
+        setEscribiendoSugerencias(false);
+      }
+    })();
+  }, [cargando, datos, puntosBase, rangoBase, textoBase, datosSeguimiento, id]);
 
   /** La lista completa, con el estado de cada observación, para guardarla en la versión que crea la revisión. */
   function listaParaVersion() {
@@ -592,10 +657,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   /** Revisa UNA tarjeta enseguida y guarda el resultado en esta versión, sin crear una versión nueva. */
   async function revisarUna(p: PuntoFlojo) {
     if (revisandoUna) return;
-    const forzado = estados[p.clave]?.tipo === "revisado";
+    const e = estados[p.clave];
+    const forzado = e?.tipo === "revisado" && e.resultado.estado === "resuelto";
     const observacion = observacionDe(p, forzado);
     if (!observacion) {
-      setErrorUna({ clave: p.clave, texto: "No encuentro esta frase en tu texto, así que no la puedo revisar." });
+      setErrorUna({ clave: p.clave, texto: "No encuentro esta frase en tu texto, así que no la puedo evaluar." });
       return;
     }
     setRevisandoUna(p.clave);
@@ -609,10 +675,10 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       });
       const data = await leerSse<{ seguimiento: Seguimiento }>(res);
       setSeguimiento(data.seguimiento);
-    } catch (e) {
+    } catch (err) {
       setErrorUna({
         clave: p.clave,
-        texto: e instanceof Error ? e.message : "No se pudo revisar esta tarjeta. Intenta de nuevo.",
+        texto: err instanceof Error ? err.message : "No se pudo evaluar esta tarjeta. Intenta de nuevo.",
       });
     } finally {
       setRevisandoUna(null);
@@ -691,6 +757,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         revisandoEsta={revisandoUna === p.clave}
         errorRevision={errorUna?.clave === p.clave ? errorUna.texto : null}
         onRevisarUna={() => revisarUna(p)}
+        escribiendoSugerencia={escribiendoSugerencias}
       >
         {p.hallazgo && pruebas.has(p.clave) && (
           <PruebaArreglo
@@ -774,7 +841,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       <p style={{ margin: "0.75rem 0" }}>
         {puntos.length === 0
           ? "El análisis no encontró puntos de mejora en este texto. Puedes corregirlo igual a la derecha."
-          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto de mejora" : "puntos de mejora"}. Esta lista es fija: corrige tu texto a la derecha y luego pulsa "Revisar mis cambios" para ver cuáles quedaron resueltos. Toca una tarjeta para abrirla. Todo se guarda solo mientras escribes.`}
+          : `El análisis encontró ${puntos.length} ${puntos.length === 1 ? "punto de mejora" : "puntos de mejora"}. Esta lista es fija. Toca una tarjeta para ver su sugerencia y corrige tu texto a la derecha: el agente nunca lo cambia por ti. Cuando cambies algo cerca de una tarjeta, aparece en ella «Evaluar el cambio». Todo se guarda solo mientras escribes.`}
       </p>
       {puntos.length > 0 && (
         <p className="mlab-conteo">
@@ -896,9 +963,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         </div>
         <span className="loading" style={{ fontSize: "0.8rem" }}>
           {conteo.porRevisar > 0
-            ? "Revisar mis cambios mira solo las observaciones que tocaste, no agrega nuevas y guarda tu texto como versión nueva (unos US$0,05 a 0,15)."
+            ? "«Revisar mis cambios» evalúa de una vez todas las tarjetas donde cambiaste algo, no agrega nuevas y guarda tu texto como versión nueva (unos US$0,05 a 0,15)."
             : igualAlAnalizado
-            ? "Todavía no cambiaste nada del texto analizado."
+            ? registro.seguimiento
+              ? "No has cambiado nada desde que se guardó esta versión."
+              : "Todavía no cambiaste nada del texto analizado."
             : "Lo que cambiaste ya está revisado: «Revisar mis cambios» solo guarda tu texto como versión nueva, sin costo."}
         </span>
         {avisoRevision && <p className="warning-note">{avisoRevision}</p>}
@@ -914,6 +983,7 @@ function TarjetaPunto({
   revisandoEsta,
   errorRevision,
   onRevisarUna,
+  escribiendoSugerencia,
   enMargen,
   activa,
   abierta,
@@ -926,11 +996,13 @@ function TarjetaPunto({
 }: {
   punto: PuntoFlojo;
   estado: EstadoPunto | undefined;
-  /** true mientras se revisa esta tarjeta sola. */
+  /** true mientras se evalúa esta tarjeta sola. */
   revisandoEsta: boolean;
   errorRevision: string | null;
-  /** Revisa esta tarjeta enseguida, sin crear versión nueva. */
+  /** Evalúa esta tarjeta enseguida, sin crear versión nueva. */
   onRevisarUna: () => void;
+  /** true mientras se escribe la sugerencia de una tarjeta que no traía una. */
+  escribiendoSugerencia: boolean;
   enMargen: boolean;
   activa: boolean;
   abierta: boolean;
@@ -944,22 +1016,26 @@ function TarjetaPunto({
   const detalleTecnico = [punto.porQueTecnico ? punto.porQue : "", punto.detalle ?? ""].filter(Boolean);
   const revisado = estado?.tipo === "revisado" ? estado.resultado : null;
   const resuelto = revisado?.estado === "resuelto";
-  // Con una revisión que dice qué falta, eso es lo nuevo: va arriba, y la observación original queda plegada para no
+  const porEvaluar = estado?.tipo === "por_revisar";
+  // La última evaluación que no lo dio por resuelto: la de ahora o, si cambiaste algo después, la de antes.
+  const ultima = revisado && !resuelto ? revisado : estado?.tipo === "por_revisar" ? estado.anterior ?? null : null;
+  // Con una evaluación que dice qué falta, eso es lo nuevo: va arriba, y la observación original queda plegada para no
   // leer lo mismo varias veces.
-  const conRevisionNueva = Boolean(revisado && !resuelto && revisado.comentario);
-  const puedePedirForma =
-    !revisandoEsta &&
-    ((revisado && !resuelto && !revisado.ejemplo) || estado?.tipo === "sin_cambios");
+  const conRevisionNueva = Boolean(ultima && ultima.estado !== "resuelto" && ultima.comentario);
+
+  const sugerencia = punto.sugerencia ? (
+    <p>
+      <strong>Sugerencia:</strong> {punto.sugerencia}
+    </p>
+  ) : escribiendoSugerencia ? (
+    <p className="loading">Escribiendo una sugerencia para esta tarjeta...</p>
+  ) : null;
 
   const observacionOriginal = (
     <>
       {conRevisionNueva && <p>{punto.resumen}</p>}
       {!punto.porQueTecnico && punto.porQue && <p>{punto.porQue}</p>}
-      {punto.sugerencia && (
-        <p>
-          <strong>Sugerencia:</strong> {punto.sugerencia}
-        </p>
-      )}
+      {sugerencia}
       {detalleTecnico.map((d, i) => (
         <p key={i} className="loading" style={{ fontSize: "0.85rem" }}>
           {d}
@@ -985,27 +1061,50 @@ function TarjetaPunto({
               {ETIQUETAS_SEGUIMIENTO[revisado.estado]}
             </span>
           )}
-          {estado?.tipo === "por_revisar" && <span className="badge">Cambiado, sin revisar</span>}
+          {porEvaluar && <span className="badge">Cambiaste algo aquí</span>}
         </span>
         <span className={abierta ? "mlab-resumen" : "mlab-resumen mlab-resumen-corto"}>
-          {conRevisionNueva ? revisado!.comentario : punto.resumen}
+          {conRevisionNueva ? ultima!.comentario : punto.resumen}
         </span>
       </button>
 
+      {/* «Evaluar el cambio» se ve aunque la tarjeta esté cerrada: aparece apenas cambias su párrafo o los de al lado. */}
+      {porEvaluar && (
+        <div className="actions" style={{ margin: "0.5rem 0 0" }}>
+          <button
+            type="button"
+            className="primary"
+            disabled={revisandoEsta}
+            onClick={onRevisarUna}
+            title="Evalúa solo esta tarjeta ahora (1 o 2 centavos)"
+          >
+            {revisandoEsta ? "Evaluando..." : "Evaluar el cambio"}
+          </button>
+        </div>
+      )}
+      {porEvaluar && errorRevision && <p className="warning-note">{errorRevision}</p>}
+
       {abierta && (
         <div className="mlab-tarjeta-cuerpo">
-          {revisado?.ejemplo && !resuelto && (
+          {ultima?.ejemplo && ultima.estado !== "resuelto" && (
             <p className="mlab-revision">
-              <strong>Una forma de resolverlo:</strong> {revisado.ejemplo}
+              <strong>Una forma de resolverlo:</strong> {ultima.ejemplo}
             </p>
           )}
           {resuelto && (
-            <p className="loading" style={{ fontSize: "0.85rem" }}>
-              {revisado!.recuperado ? "Lo resolviste en una versión anterior. " : ""}
-              {estado?.tipo === "revisado" && estado.cambiadaDespues
-                ? "Cambiaste esta frase después de resolverla. Sigue contando como resuelta."
-                : "Queda así aunque sigas corrigiendo otras partes."}
-            </p>
+            <>
+              {revisado!.comentario && (
+                <p className="mlab-revision">
+                  <strong>Por qué quedó resuelto:</strong> {revisado!.comentario}
+                </p>
+              )}
+              <p className="loading" style={{ fontSize: "0.85rem" }}>
+                {revisado!.recuperado ? "Lo resolviste en una versión anterior. " : ""}
+                {estado?.tipo === "revisado" && estado.cambiadaDespues
+                  ? "Cambiaste esta frase después de resolverla. Sigue contando como resuelta."
+                  : "Queda así aunque sigas corrigiendo otras partes."}
+              </p>
+            </>
           )}
 
           {conRevisionNueva ? (
@@ -1018,11 +1117,7 @@ function TarjetaPunto({
           ) : (
             <>
               {!punto.porQueTecnico && punto.porQue && <p>{punto.porQue}</p>}
-              {punto.sugerencia && (
-                <p>
-                  <strong>Sugerencia:</strong> {punto.sugerencia}
-                </p>
-              )}
+              {sugerencia}
               {detalleTecnico.length > 0 && (
                 <details>
                   <summary className="loading" style={{ cursor: "pointer" }}>
@@ -1038,27 +1133,27 @@ function TarjetaPunto({
             </>
           )}
 
-          {revisandoEsta && <p className="loading">Revisando esta tarjeta...</p>}
-          {errorRevision && <p className="warning-note">{errorRevision}</p>}
+          {!porEvaluar && revisandoEsta && <p className="loading">Evaluando esta tarjeta...</p>}
+          {!porEvaluar && errorRevision && <p className="warning-note">{errorRevision}</p>}
 
           <div className="actions" style={{ marginTop: "0.5rem" }}>
             {ubicada && <button onClick={onUbicar}>Seleccionar la frase</button>}
-            {puedePedirForma && (
-              <button type="button" onClick={onRevisarUna} title="Revisa solo esta tarjeta ahora (1 o 2 centavos)">
-                Pedir una forma de resolverlo
-              </button>
-            )}
-            {resuelto && !revisandoEsta && (
-              <button type="button" onClick={onRevisarUna} title="Revisa solo esta tarjeta ahora (1 o 2 centavos)">
-                Revisar de nuevo este punto
-              </button>
-            )}
             {punto.hallazgo && (
               <button className={pruebaAbierta ? undefined : "primary"} onClick={onAlternarPrueba}>
                 {pruebaAbierta ? "Cerrar la prueba" : "Probar mi arreglo"}
               </button>
             )}
           </div>
+          {resuelto && !revisandoEsta && (
+            <button
+              type="button"
+              className="mlab-enlace"
+              onClick={onRevisarUna}
+              title="Evalúa solo esta tarjeta otra vez (1 o 2 centavos)"
+            >
+              ¿No estás de acuerdo? Evaluarla de nuevo
+            </button>
+          )}
           {children}
         </div>
       )}
