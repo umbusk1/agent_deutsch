@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ordenarParrafos } from "@/lib/puntosFlojos";
 
@@ -14,6 +14,9 @@ type Original = {
   esSeguimiento: boolean;
   versionNumero: number;
   faltaLaPrimera: boolean;
+  /** Cuándo se pegó a mano el original, si se pegó. */
+  pegadoEn?: string;
+  puedePegar: boolean;
 };
 
 /**
@@ -24,9 +27,14 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   const [original, setOriginal] = useState<Original | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Cuadro para pegar el original cuando falta la versión 1.
+  const [pegando, setPegando] = useState("");
+  const [cambiandoPegado, setCambiandoPegado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [errorPegado, setErrorPegado] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetch(`/api/analisis/${id}/original`)
+  const cargar = useCallback(() => {
+    return fetch(`/api/analisis/${id}/original`)
       .then((res) => res.json())
       .then((data) => {
         if (data.error) setError(data.error);
@@ -34,6 +42,31 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
       })
       .catch(() => setError("No se pudo abrir el texto original."));
   }, [id]);
+
+  useEffect(() => {
+    cargar();
+  }, [cargar]);
+
+  async function guardarPegado() {
+    setGuardando(true);
+    setErrorPegado(null);
+    try {
+      const res = await fetch(`/api/analisis/${id}/original`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texto: pegando }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "No se pudo guardar el texto original.");
+      setCambiandoPegado(false);
+      setPegando("");
+      await cargar();
+    } catch (e) {
+      setErrorPegado(e instanceof Error ? e.message : "No se pudo guardar el texto original.");
+    } finally {
+      setGuardando(false);
+    }
+  }
 
   if (error) {
     return (
@@ -60,7 +93,11 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="container">
-      {original.faltaLaPrimera ? (
+      {original.pegadoEn ? (
+        <p className="loading" style={{ marginBottom: "0.5rem" }}>
+          Texto original que pegaste porque la versión 1 ya no estaba guardada.
+        </p>
+      ) : original.faltaLaPrimera ? (
         <p className="warning-note">
           La versión 1 de este texto ya no está guardada (quizá se eliminó). Te muestro la versión más antigua que
           queda: la versión {original.versionNumero}.
@@ -83,6 +120,40 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
           ))
         )}
       </div>
+      {original.faltaLaPrimera && original.puedePegar && (
+        <div className="card">
+          {original.pegadoEn && !cambiandoPegado ? (
+            <button type="button" onClick={() => setCambiandoPegado(true)}>
+              Cambiar el texto original pegado
+            </button>
+          ) : (
+            <>
+              <p style={{ marginTop: 0 }}>
+                <strong>Pega aquí el texto original</strong>, tal como lo analizaste la primera vez. Queda guardado
+                como el original de este texto.
+              </p>
+              <textarea
+                value={pegando}
+                onChange={(e) => setPegando(e.target.value)}
+                rows={12}
+                style={{ width: "100%" }}
+                placeholder="Pega el texto original aquí"
+              />
+              {errorPegado && <div className="error-banner">{errorPegado}</div>}
+              <div className="actions">
+                {original.pegadoEn && (
+                  <button type="button" onClick={() => setCambiandoPegado(false)} disabled={guardando}>
+                    Cancelar
+                  </button>
+                )}
+                <button className="primary" onClick={guardarPegado} disabled={guardando || !pegando.trim()}>
+                  {guardando ? "Guardando..." : "Guardar como original"}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div className="actions">
         <Link href="/biblioteca">
           <button>Volver a la Biblioteca</button>
