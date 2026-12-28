@@ -17,7 +17,8 @@ import { findUser } from "./users";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "./mejora";
 import { tieneCambioAplicado } from "./textoV2";
 import { esMejorable } from "./mejora-limites";
-import { contarEstados, type DatosVersionSeguimiento } from "./seguimiento-tipos";
+import type { DatosVersionSeguimiento, Seguimiento } from "./seguimiento-tipos";
+import { obtenerSeguimientos } from "./seguimiento";
 
 let redis: Redis | null = null;
 
@@ -229,6 +230,10 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
 
   const registros = await redis.mget<AnalisisGuardado[]>(...ids.map(analisisKey));
   const validos = registros.filter((r): r is AnalisisGuardado => r !== null);
+  // Lo revisado después de guardar cada versión de seguimiento (con «Evaluar el cambio»), para que la Biblioteca
+  // muestre cuántas están resueltas hoy y no solo al guardarse.
+  const porId = new Map(validos.map((r) => [r.id, r]));
+  const revisados = await obtenerSeguimientos(validos.filter((r) => r.seguimiento).map((r) => r.id));
 
   return Promise.all(
     validos.map(async (r) => {
@@ -281,7 +286,7 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
         ...(r.seguimiento
           ? {
               seguimiento: {
-                resueltas: contarEstados(r.seguimiento.observaciones).resuelto,
+                resueltas: resueltasHoy(r, porId, revisados.get(r.id)),
                 total: r.seguimiento.observaciones.length,
               },
             }
@@ -289,6 +294,36 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
       };
     })
   );
+}
+
+/**
+ * Cuántas observaciones de una versión de seguimiento están resueltas hoy, con el mismo criterio que MejoraLab: lo que
+ * quedó resuelto al guardar la versión, lo que se resolvió después en esa versión, y lo resuelto en cualquier versión
+ * anterior del mismo texto (salvo que después se haya pedido evaluarlo de nuevo y ya no saliera resuelto).
+ */
+function resueltasHoy(
+  r: AnalisisGuardado,
+  porId: Map<string, AnalisisGuardado>,
+  revisado: Seguimiento | undefined
+): number {
+  const claves = new Set((r.seguimiento?.observaciones ?? []).map((o) => o.clave));
+  const resueltas = new Set<string>();
+  const forzadas = new Set<string>();
+  for (const [clave, res] of Object.entries(revisado?.resultados ?? {})) {
+    if (!claves.has(clave)) continue;
+    if (res.estado === "resuelto") resueltas.add(clave);
+    else if (res.forzado) forzadas.add(clave);
+  }
+  let actual: AnalisisGuardado | undefined = r;
+  const vistos = new Set<string>();
+  while (actual && !vistos.has(actual.id) && vistos.size < 100) {
+    vistos.add(actual.id);
+    for (const o of actual.seguimiento?.observaciones ?? []) {
+      if (o.estado === "resuelto" && claves.has(o.clave) && !forzadas.has(o.clave)) resueltas.add(o.clave);
+    }
+    actual = actual.versionAnteriorId ? porId.get(actual.versionAnteriorId) : undefined;
+  }
+  return resueltas.size;
 }
 
 /** Guarda una versión de seguimiento ya armada (ver la ruta de seguimiento de MejoraLab) y la pone en el índice

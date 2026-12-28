@@ -29,3 +29,15 @@ export async function obtenerSeguimiento(analisisId: string): Promise<Seguimient
 export async function guardarSeguimiento(analisisId: string, seguimiento: Seguimiento): Promise<void> {
   await getRedis().set(seguimientoKey(analisisId), seguimiento);
 }
+
+/** Lo revisado de varios análisis en una sola lectura (para la Biblioteca). */
+export async function obtenerSeguimientos(analisisIds: string[]): Promise<Map<string, Seguimiento>> {
+  const res = new Map<string, Seguimiento>();
+  if (analisisIds.length === 0) return res;
+  const guardados = await getRedis().mget<(Seguimiento | null)[]>(...analisisIds.map(seguimientoKey));
+  analisisIds.forEach((id, i) => {
+    const g = guardados[i];
+    if (g) res.set(id, g);
+  });
+  return res;
+}
