@@ -16,6 +16,8 @@ Reglas:
 - "pendiente": el problema sigue igual, o el cambio no lo toca.
 - Ante la duda entre "resuelto" y "a_medias", elige "resuelto" solo si podrías explicar por qué el problema ya no está.
 - El comentario va dirigido al autor, tratándolo de "tú" (nunca de "vos"), en español neutro, en una o dos frases cortas y simples. Si no está resuelto, di qué le falta en concreto. Sin jerga técnica: no uses palabras como "pieza", "variante", "mecanismo", "eslabón" ni códigos como E1 o A3.
+- Si la observación trae una revisión anterior, mantén el mismo criterio: si en esa revisión dijiste qué faltaba y el autor lo agregó, no le pidas ahora otra cosa distinta. No exijas más de lo que pedía la observación.
+- "ejemplo": si no está resuelto, da UN ejemplo concreto de cómo podría quedar resuelto, en una o dos frases: por ejemplo, una oración que el autor podría agregar o la forma en que podría reescribir la frase. Es una idea para guiarlo, con sus propias palabras del texto cuando se pueda. Si está resuelto, deja "ejemplo" vacío ("").
 - Devuelve exactamente una respuesta por cada observación, con su misma clave.`;
 
 export function seguimientoUser(textoActual: string, observaciones: ObservacionParaRevisar[]): string {
@@ -33,6 +35,9 @@ export function seguimientoUser(textoActual: string, observaciones: ObservacionP
           ? `La misma frase ahora: «${o.fraseActual}»`
           : "La frase señalada ya no está: el autor la borró o la reescribió por completo.",
         `Párrafo de ahora:\n«${o.parrafoActual}»`,
+        o.estadoAnterior
+          ? `Revisión anterior de este punto: ${o.estadoAnterior}${o.comentarioAnterior ? `. Dijiste: «${o.comentarioAnterior}»` : ""}`
+          : "",
       ]
         .filter(Boolean)
         .join("\n")
@@ -60,8 +65,9 @@ export const seguimientoSchema = {
           clave: { type: "string" },
           estado: { type: "string", enum: ["resuelto", "a_medias", "pendiente"] },
           comentario: { type: "string" },
+          ejemplo: { type: "string" },
         },
-        required: ["clave", "estado", "comentario"],
+        required: ["clave", "estado", "comentario", "ejemplo"],
         additionalProperties: false,
       },
     },

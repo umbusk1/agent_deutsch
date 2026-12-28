@@ -72,6 +72,11 @@ export function ResultadoSeguimiento({
                     <strong>Revisión:</strong> {o.comentario}
                   </p>
                 )}
+                {o.ejemplo && o.estado !== "resuelto" && (
+                  <p className="mlab-revision" style={{ margin: "0.35rem 0" }}>
+                    <strong>Una forma de resolverlo:</strong> {o.ejemplo}
+                  </p>
+                )}
                 {o.estado !== "sin_cambios" && o.fraseOriginal && (
                   <details>
                     <summary className="loading" style={{ cursor: "pointer" }}>

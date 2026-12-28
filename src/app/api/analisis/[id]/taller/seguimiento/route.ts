@@ -69,6 +69,10 @@ function limpiarObservaciones(valor: unknown): ObservacionParaRevisar[] {
       parrafoOriginal: texto(r.parrafoOriginal),
       fraseActual: texto(r.fraseActual),
       parrafoActual: texto(r.parrafoActual),
+      estadoAnterior: ESTADOS.includes(r.estadoAnterior as EstadoSeguimiento)
+        ? (r.estadoAnterior as EstadoSeguimiento)
+        : null,
+      comentarioAnterior: texto(r.comentarioAnterior),
     });
   }
   return res;
@@ -99,6 +103,7 @@ function limpiarLista(valor: unknown): FilaLista[] {
       fraseActual: texto(r.fraseActual),
       estado,
       comentario: texto(r.comentario),
+      ejemplo: texto(r.ejemplo),
     });
   }
   return res;
@@ -211,7 +216,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const nuevos: ResultadoSeguimiento[] = [];
     for (const r of Array.isArray(crudo.resultados) ? crudo.resultados : []) {
       if (!r || typeof r !== "object") continue;
-      const { clave, estado, comentario } = r as Record<string, unknown>;
+      const { clave, estado, comentario, ejemplo } = r as Record<string, unknown>;
       const o = typeof clave === "string" ? porClave.get(clave) : undefined;
       if (!o || !ESTADOS.includes(estado as EstadoSeguimiento)) continue;
       porClave.delete(o.clave);
@@ -219,6 +224,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         clave: o.clave,
         estado: estado as EstadoSeguimiento,
         comentario: typeof comentario === "string" ? comentario.trim() : "",
+        ejemplo: estado !== "resuelto" && typeof ejemplo === "string" ? ejemplo.trim() : "",
         parrafoRevisado: o.parrafoActual,
         fraseRevisada: o.fraseActual,
         revisadoEn: ahora,
@@ -237,7 +243,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const porClaveNuevo = new Map(nuevos.map((n) => [n.clave, n]));
     const observacionesVersion: ObservacionDeVersion[] = lista.map((f) => {
       const n = porClaveNuevo.get(f.clave);
-      if (n) return { ...f, estado: n.estado, comentario: n.comentario, revisadaAhora: true };
+      if (n) return { ...f, estado: n.estado, comentario: n.comentario, ejemplo: n.ejemplo, revisadaAhora: true };
       if (f.estado === "por_revisar") {
         return {
           ...f,

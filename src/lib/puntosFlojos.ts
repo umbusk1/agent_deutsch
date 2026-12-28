@@ -515,6 +515,45 @@ export function moverRangos<T extends { inicio: number; fin: number }>(
 }
 
 /** true si dos textos solo difieren en espacios y saltos de línea. */
+/**
+ * Después de mover los rangos con moverRangos, vuelve a buscar las frases que quedaron mal (dic 2026). Pasa sobre
+ * todo al pegar el texto entero: toda marca que cae en la parte cambiada se estira hasta cubrir lo pegado. Si la
+ * frase de antes sigue igual en el texto nuevo, se toma esa (la aparición más cercana); si no, y la marca quedó
+ * mucho más larga que la frase, se busca con la búsqueda flexible. Si nada sirve, queda como la dejó moverRangos.
+ */
+export function reubicarRangos<T extends { inicio: number; fin: number }>(
+  viejo: string,
+  nuevo: string,
+  antes: Record<string, T>,
+  movidos: Record<string, T>
+): Record<string, T> {
+  const res: Record<string, T> = { ...movidos };
+  for (const [clave, r] of Object.entries(movidos)) {
+    const previo = antes[clave];
+    if (!previo || previo.fin <= previo.inicio) continue;
+    const frase = viejo.slice(previo.inicio, previo.fin);
+    if (nuevo.slice(r.inicio, r.fin) === frase) continue;
+    // ¿La misma frase sigue en el texto nuevo? Se elige la aparición más cercana a donde quedó la marca.
+    let mejor = -1;
+    let desde = nuevo.indexOf(frase);
+    while (desde !== -1) {
+      if (mejor === -1 || Math.abs(desde - r.inicio) < Math.abs(mejor - r.inicio)) mejor = desde;
+      desde = nuevo.indexOf(frase, desde + 1);
+    }
+    if (mejor !== -1) {
+      res[clave] = { ...r, inicio: mejor, fin: mejor + frase.length };
+      continue;
+    }
+    // La frase cambió. Si la marca quedó desproporcionada (más del triple), se intenta la búsqueda flexible.
+    const largoNuevo = r.fin - r.inicio;
+    if (largoNuevo > frase.length * 3 + 100) {
+      const u = buscarCita(nuevo, frase);
+      if (u) res[clave] = { ...r, inicio: u.inicio, fin: u.fin };
+    }
+  }
+  return res;
+}
+
 export function mismoTextoSalvoEspacios(a: string, b: string): boolean {
   return a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
 }

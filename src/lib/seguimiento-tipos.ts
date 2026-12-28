@@ -15,6 +15,8 @@ export type ResultadoSeguimiento = {
   /** La frase tal como estaba cuando se revisó. Una observación resuelta sigue resuelta mientras su frase no cambie,
    * aunque se toque otra parte del mismo párrafo. */
   fraseRevisada?: string;
+  /** Si no quedó resuelto: un ejemplo concreto de qué haría falta (dic 2026). */
+  ejemplo?: string;
   revisadoEn: string;
 };
 
@@ -40,6 +42,9 @@ export type ObservacionParaRevisar = {
   fraseActual: string;
   /** El párrafo de ahora donde está (o estaba) la frase. */
   parrafoActual: string;
+  /** Lo que dijo la revisión anterior de este mismo punto, si la hubo: así no se contradice. */
+  estadoAnterior?: EstadoSeguimiento | null;
+  comentarioAnterior?: string;
 };
 
 export const ETIQUETAS_SEGUIMIENTO: Record<EstadoSeguimiento, string> = {
@@ -77,6 +82,8 @@ export type ObservacionDeVersion = {
   fraseActual: string;
   estado: EstadoEnVersion;
   comentario: string;
+  /** Si no quedó resuelto: un ejemplo concreto de qué haría falta. */
+  ejemplo?: string;
   /** true si se revisó en la ronda que creó esta versión (las demás traen el estado de antes). */
   revisadaAhora: boolean;
 };

@@ -9,6 +9,7 @@ import {
   mismoTextoSalvoEspacios,
   moverRangos,
   ordenarParrafos,
+  reubicarRangos,
   reemplazarEnBorrador,
   ubicarPunto,
   type Hallazgo,
@@ -57,7 +58,7 @@ type Respaldo = { texto: string; en: string; rangos?: Record<string, Rango> };
 /** Cómo está cada observación respecto de la revisión de seguimiento. */
 type EstadoPunto =
   | { tipo: "sin_cambios" }
-  | { tipo: "revisado"; resultado: ResultadoSeguimiento }
+  | { tipo: "revisado"; resultado: ResultadoSeguimiento; cambiadaDespues?: boolean }
   | { tipo: "por_revisar"; observacion: ObservacionParaRevisar }
   | { tipo: "sin_base" };
 
@@ -136,6 +137,8 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   const [activa, setActiva] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [pruebas, setPruebas] = useState<Set<string>>(new Set());
+  // Puntos resueltos que pediste volver a revisar a propósito (el candado no los manda solos).
+  const [forzados, setForzados] = useState<Set<string>>(new Set());
   const [cambiosAbiertos, setCambiosAbiertos] = useState(false);
   const [seguimiento, setSeguimiento] = useState<Seguimiento>({ rondas: [], resultados: {} });
   const [revisando, setRevisando] = useState(false);
@@ -353,14 +356,27 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
             guardado.fraseRevisada !== undefined &&
             fraseActual.trim() !== "" &&
             normalizarEspacios(guardado.fraseRevisada) === normalizarEspacios(fraseActual)));
-      if (guardado && sigueValiendo) {
-        res[p.clave] = { tipo: "revisado", resultado: guardado };
-      } else if (normalizarEspacios(parrafoOriginal) === normalizarEspacios(parrafoActual)) {
+      // Candado (dic 2026): lo resuelto queda resuelto aunque cambies su párrafo o su frase. Solo se revisa otra vez
+      // si lo pides con «Revisar de nuevo este punto».
+      const candado = guardado?.estado === "resuelto" && !forzados.has(p.clave);
+      if (guardado && (sigueValiendo || candado)) {
+        res[p.clave] = {
+          tipo: "revisado",
+          resultado: guardado,
+          cambiadaDespues:
+            candado &&
+            !sigueValiendo &&
+            guardado.fraseRevisada !== undefined &&
+            normalizarEspacios(guardado.fraseRevisada) !== normalizarEspacios(fraseActual),
+        };
+      } else if (normalizarEspacios(parrafoOriginal) === normalizarEspacios(parrafoActual) && !forzados.has(p.clave)) {
         res[p.clave] = { tipo: "sin_cambios" };
       } else {
         res[p.clave] = {
           tipo: "por_revisar",
           observacion: {
+            estadoAnterior: guardado?.estado ?? null,
+            comentarioAnterior: guardado?.comentario ?? "",
             clave: p.clave,
             titulo: p.titulo,
             resumen: p.resumen,
@@ -376,7 +392,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
       }
     }
     return res;
-  }, [puntosBase, textoBase, texto, rangosEfectivos, seguimiento, rangoBase, datosSeguimiento]);
+  }, [puntosBase, textoBase, texto, rangosEfectivos, seguimiento, rangoBase, datosSeguimiento, forzados]);
 
   /** La lista completa, con el estado de cada observación, para guardarla en la versión que crea la revisión. */
   function listaParaVersion() {
@@ -403,6 +419,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         fraseActual: r ? texto.slice(r.inicio, r.fin) : "",
         estado: e?.tipo === "revisado" ? e.resultado.estado : e?.tipo === "por_revisar" ? "por_revisar" : "sin_cambios",
         comentario: e?.tipo === "revisado" ? e.resultado.comentario : "",
+        ejemplo: e?.tipo === "revisado" ? e.resultado.ejemplo ?? "" : "",
       };
     });
     return { lista, originales };
@@ -439,7 +456,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
   /** Cambia el texto y lleva cada marca a su nuevo lugar. */
   function cambiarTexto(nuevo: string, rangosNuevos?: Record<string, Rango>) {
     const viejo = textoRef.current;
-    const r = rangosNuevos ?? moverRangos(viejo, nuevo, rangosEfectivos);
+    const r = rangosNuevos ?? reubicarRangos(viejo, nuevo, rangosEfectivos, moverRangos(viejo, nuevo, rangosEfectivos));
     setRangos(r);
     rangosRef.current = r;
     textoRef.current = nuevo;
@@ -583,6 +600,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         versionId?: string;
       }>(res);
       setSeguimiento(data.seguimiento);
+      setForzados(new Set());
       // La revisión dejó una versión nueva en la Biblioteca: se abre en MejoraLab, con el resultado en cada tarjeta.
       if (data.versionId) {
         router.push(`/analisis/${data.versionId}/mejoralab?revisada=1`);
@@ -627,6 +645,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           editorRef.current?.ubicar(p.clave);
         }}
         onAlternarPrueba={() => alternarPrueba(p.clave)}
+        onRevisarDeNuevo={() => setForzados((s) => new Set(s).add(p.clave))}
       >
         {p.hallazgo && pruebas.has(p.clave) && (
           <PruebaArreglo
@@ -847,6 +866,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
 function TarjetaPunto({
   punto,
   estado,
+  onRevisarDeNuevo,
   enMargen,
   activa,
   abierta,
@@ -859,6 +879,7 @@ function TarjetaPunto({
 }: {
   punto: PuntoFlojo;
   estado: EstadoPunto | undefined;
+  onRevisarDeNuevo: () => void;
   enMargen: boolean;
   activa: boolean;
   abierta: boolean;
@@ -898,6 +919,21 @@ function TarjetaPunto({
           {revisado?.comentario && (
             <p className="mlab-revision">
               <strong>Revisión de tu cambio:</strong> {revisado.comentario}
+            </p>
+          )}
+          {revisado?.ejemplo && revisado.estado !== "resuelto" && (
+            <p className="mlab-revision">
+              <strong>Una forma de resolverlo:</strong> {revisado.ejemplo}
+            </p>
+          )}
+          {estado?.tipo === "revisado" && estado.resultado.estado === "resuelto" && (
+            <p className="loading" style={{ fontSize: "0.85rem" }}>
+              {estado.cambiadaDespues
+                ? "Cambiaste esta frase después de resolverla. Sigue contando como resuelta; si quieres, pide que se revise otra vez."
+                : "Resuelto: queda así aunque sigas corrigiendo otras partes."}{" "}
+              <button type="button" onClick={onRevisarDeNuevo}>
+                Revisar de nuevo este punto
+              </button>
             </p>
           )}
           {!punto.porQueTecnico && punto.porQue && <p>{punto.porQue}</p>}
