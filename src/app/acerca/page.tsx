@@ -110,38 +110,38 @@ export default function AcercaDe() {
           </li>
         </ol>
 
-        <h2>Un ejemplo real</h2>
+        <h2>Un ejemplo</h2>
 
         <p>
-          En un artículo, una de las explicaciones sostiene que &ldquo;quienes controlen la IA y los
-          recursos, aunque mantengan a la gente sin exigirle trabajo, exigirán a cambio simpatía, belleza y
-          buen comportamiento, igual que un dueño elige qué mascota conservar.&rdquo;
+          Es el mismo ejemplo inventado del glosario. Un artículo dice que los alquileres de una ciudad subieron mucho
+          en dos años porque los dueños prefieren alquilar los apartamentos a turistas por días.
         </p>
 
         <p>
-          El agente primero separa la regla que usa (quien sostiene económicamente a otro, sin obligarlo a
-          producir, igual puede retirarle ese sostén, y lo usa para exigirle que se ajuste a sus gustos) de
-          cómo la aplica aquí (la comparación con la mascota). Después, en
-          el Test, cambia la pieza que dice qué se exige por otras: ¿y si en vez de exigir simpatía y belleza,
-          exigieran lealtad ideológica? ¿O que produjeras datos útiles para sus sistemas? ¿O que consumieras
-          lo que ellos mismos producen? En los tres casos, la explicación siguió funcionando exactamente
-          igual: esa pieza resultó intercambiable, señal de que no estaba haciendo un trabajo
-          necesario. {ETIQUETA_CAMPO_VEREDICTO}: {ETIQUETAS_VEREDICTO.FacilDeVariar}.
+          El agente primero busca el problema: ¿por qué los alquileres subieron tanto si los sueldos casi no subieron?
+          Después separa la regla que usa la explicación (cuando un uso de un bien paga más, los dueños lo dedican a ese
+          uso y queda menos para los demás) de cómo la aplica aquí (alquilar a turistas paga más, así que quedan menos
+          apartamentos para quienes viven en la ciudad).
         </p>
 
         <p>
-          Pero el agente encontró algo más, sin que se le pidiera: la propia imagen de la
-          &ldquo;mascota&rdquo; carga connotaciones de subordinación e infantilización que el mecanismo
-          lógico, despojado de esa imagen, no exige por sí solo; la fuerza persuasiva de la explicación vive
-          más en la viveza de la analogía que en la necesidad del argumento. Y encontró una laguna distinta:
-          el texto nunca argumenta por qué tener que agradar a quien te sostiene produciría malestar en vez
-          de aceptarse con gusto; asume esa reacción, no la explica.
+          En el Test, cambia la pieza que hace el trabajo por otras: ¿y si en vez de turistas fueran estudiantes los que
+          ocupan los apartamentos? ¿O si los dueños los convirtieran en oficinas? Ninguno de los dos cambios explica la
+          subida tan bien, porque ni los estudiantes ni las oficinas pagan más que un vecino de la ciudad. Esa pieza no
+          se pudo cambiar sin que la explicación se debilitara: {ETIQUETA_CAMPO_VEREDICTO}:{" "}
+          {ETIQUETAS_VEREDICTO.DificilDeVariar}.
         </p>
 
         <p>
-          Nada de esto significa que el argumento esté mal, o que la analogía sea un truco; significa que
-          el reporte final puede decírtelo con esa precisión, en vez de simplemente &ldquo;esto no
-          convence.&rdquo;
+          Pero el agente encontró algo más. El texto explica por qué hay menos apartamentos libres, pero no por qué eso
+          basta para que los precios se dupliquen: le falta decir que un turista paga más por semana que un vecino por
+          mes. Y si el artículo cerrara con una frase como &ldquo;quien lo dude es cómplice&rdquo;, el agente la
+          señalaría como un pasaje que cierra el argumento: castiga la duda en vez de responderla.
+        </p>
+
+        <p>
+          Nada de esto significa que el artículo esté equivocado; significa que el reporte final puede decirte con esa
+          precisión qué se sostiene y qué le falta, en vez de simplemente &ldquo;esto no convence.&rdquo;
         </p>
 
         <h2>Después del análisis</h2>

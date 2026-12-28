@@ -130,11 +130,14 @@ export default function Biblioteca() {
     fetch("/api/comparacion?todos=1")
       .then((res) => res.json())
       .then((data) => {
-        if (!Array.isArray(data.comparaciones)) return;
+        if (!Array.isArray(data.comparaciones)) {
+          setAvisoComparaciones(data.error ?? "No pude revisar si quedan comparaciones guardadas.");
+          return;
+        }
         const lista = data.comparaciones as { creadoPor: string }[];
         setComparacionesViejas({ total: lista.length, autores: [...new Set(lista.map((c) => c.creadoPor))] });
       })
-      .catch(() => {});
+      .catch(() => setAvisoComparaciones("No pude revisar si quedan comparaciones guardadas."));
   }, [identidad?.isAdmin]);
 
   async function borrarComparacionesViejas() {
@@ -272,6 +275,9 @@ export default function Biblioteca() {
             {borrandoComparaciones ? "Borrando..." : "Borrar las comparaciones guardadas"}
           </button>
         </div>
+      )}
+      {identidad?.isAdmin && comparacionesViejas && comparacionesViejas.total === 0 && !avisoComparaciones && (
+        <p className="loading">No quedan comparaciones guardadas.</p>
       )}
       {avisoComparaciones && <p className="warning-note">{avisoComparaciones}</p>}
       {error && <div className="error-banner">{error}</div>}
