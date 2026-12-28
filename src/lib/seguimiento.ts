@@ -41,3 +41,23 @@ export async function obtenerSeguimientos(analisisIds: string[]): Promise<Map<st
   });
   return res;
 }
+
+// Cuántas veces se evaluó cada tarjeta de un texto con «Evaluar el cambio» (dic 2026, regla de Moisés «5 x 5 x 5»:
+// quien no es admin tiene 5 evaluaciones por tarjeta en cada texto). Se cuenta por texto (su raíz), en todas sus
+// versiones. Clave nueva y aditiva.
+export const MAX_EVALUACIONES_POR_TARJETA = 5;
+
+function evaluacionesKey(raizId: string): string {
+  return `agente-deutsch:taller:evaluaciones:${raizId}`;
+}
+
+export async function obtenerEvaluaciones(raizId: string): Promise<Record<string, number>> {
+  const guardado = await getRedis().hgetall<Record<string, number | string>>(evaluacionesKey(raizId));
+  const res: Record<string, number> = {};
+  for (const [clave, valor] of Object.entries(guardado ?? {})) res[clave] = Number(valor) || 0;
+  return res;
+}
+
+export async function sumarEvaluacion(raizId: string, clave: string): Promise<number> {
+  return getRedis().hincrby(evaluacionesKey(raizId), clave, 1);
+}

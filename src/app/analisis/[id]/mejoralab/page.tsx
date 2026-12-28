@@ -674,7 +674,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         body: JSON.stringify({ texto: textoRef.current, observaciones: [observacion], soloUna: true }),
       });
       const data = await leerSse<{ seguimiento: Seguimiento }>(res);
-      setSeguimiento(data.seguimiento);
+      setSeguimiento((prev) => ({ ...data.seguimiento, limiteEvaluaciones: prev.limiteEvaluaciones }));
     } catch (err) {
       setErrorUna({
         clave: p.clave,
@@ -709,7 +709,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         consumo?: Consumo;
         versionId?: string;
       }>(res);
-      setSeguimiento(data.seguimiento);
+      setSeguimiento((prev) => ({
+        ...data.seguimiento,
+        evaluaciones: prev.evaluaciones,
+        limiteEvaluaciones: prev.limiteEvaluaciones,
+      }));
       // La revisión dejó una versión nueva en la Biblioteca: se abre en MejoraLab, con el resultado en cada tarjeta.
       if (data.versionId) {
         router.push(`/analisis/${data.versionId}/mejoralab?revisada=1`);
@@ -758,6 +762,11 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
         errorRevision={errorUna?.clave === p.clave ? errorUna.texto : null}
         onRevisarUna={() => revisarUna(p)}
         escribiendoSugerencia={escribiendoSugerencias}
+        evaluacionesRestantes={
+          seguimiento.limiteEvaluaciones == null
+            ? null
+            : Math.max(0, seguimiento.limiteEvaluaciones - (seguimiento.evaluaciones?.[p.clave] ?? 0))
+        }
       >
         {p.hallazgo && pruebas.has(p.clave) && (
           <PruebaArreglo
@@ -984,6 +993,7 @@ function TarjetaPunto({
   errorRevision,
   onRevisarUna,
   escribiendoSugerencia,
+  evaluacionesRestantes,
   enMargen,
   activa,
   abierta,
@@ -1003,6 +1013,8 @@ function TarjetaPunto({
   onRevisarUna: () => void;
   /** true mientras se escribe la sugerencia de una tarjeta que no traía una. */
   escribiendoSugerencia: boolean;
+  /** Cuántas evaluaciones le quedan a esta tarjeta en este texto (null: sin tope, como para un admin). */
+  evaluacionesRestantes: number | null;
   enMargen: boolean;
   activa: boolean;
   abierta: boolean;
@@ -1017,6 +1029,7 @@ function TarjetaPunto({
   const revisado = estado?.tipo === "revisado" ? estado.resultado : null;
   const resuelto = revisado?.estado === "resuelto";
   const porEvaluar = estado?.tipo === "por_revisar";
+  const sinEvaluaciones = evaluacionesRestantes !== null && evaluacionesRestantes <= 0;
   // La última evaluación que no lo dio por resuelto: la de ahora o, si cambiaste algo después, la de antes.
   const ultima = revisado && !resuelto ? revisado : estado?.tipo === "por_revisar" ? estado.anterior ?? null : null;
   // Con una evaluación que dice qué falta, eso es lo nuevo: va arriba, y la observación original queda plegada para no
@@ -1069,8 +1082,14 @@ function TarjetaPunto({
       </button>
 
       {/* «Evaluar el cambio» se ve aunque la tarjeta esté cerrada: aparece apenas cambias su párrafo o los de al lado. */}
-      {porEvaluar && (
-        <div className="actions" style={{ margin: "0.5rem 0 0" }}>
+      {porEvaluar && sinEvaluaciones && (
+        <p className="loading" style={{ margin: "0.5rem 0 0", fontSize: "0.85rem" }}>
+          Ya usaste las evaluaciones de esta tarjeta en este texto. Puedes seguir corrigiendo y usar «Revisar mis
+          cambios».
+        </p>
+      )}
+      {porEvaluar && !sinEvaluaciones && (
+        <div className="actions" style={{ margin: "0.5rem 0 0", alignItems: "center" }}>
           <button
             type="button"
             className="primary"
@@ -1080,6 +1099,12 @@ function TarjetaPunto({
           >
             {revisandoEsta ? "Evaluando..." : "Evaluar el cambio"}
           </button>
+          {evaluacionesRestantes !== null && (
+            <span className="loading" style={{ fontSize: "0.8rem" }}>
+              {evaluacionesRestantes === 1 ? "Te queda 1 evaluación" : `Te quedan ${evaluacionesRestantes} evaluaciones`}{" "}
+              en esta tarjeta
+            </span>
+          )}
         </div>
       )}
       {porEvaluar && errorRevision && <p className="warning-note">{errorRevision}</p>}
@@ -1144,7 +1169,7 @@ function TarjetaPunto({
               </button>
             )}
           </div>
-          {resuelto && !revisandoEsta && (
+          {resuelto && !revisandoEsta && !sinEvaluaciones && (
             <button
               type="button"
               className="mlab-enlace"
