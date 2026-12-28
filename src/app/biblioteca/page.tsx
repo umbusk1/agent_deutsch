@@ -394,7 +394,25 @@ export default function Biblioteca() {
                     />
                     <span className="avatar" title={item.usuario}>{item.iniciales}</span>
                     <div className="biblioteca-fila-info">
-                      <div>{item.metaTitulo || "(sin título)"}</div>
+                      {/* Título y, a su lado, las estadísticas del texto (dic 2026, pedido de Moisés). */}
+                      <div className="biblioteca-fila-titulo">
+                        <span>{item.metaTitulo || "(sin título)"}</span>
+                        <span className="badge">
+                          {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
+                          {item.problemasConExplicacion} con explicación
+                        </span>
+                        {item.versionNumero && (
+                          <span className="badge">
+                            Versión {item.versionNumero}
+                            {item.seguimiento ? " · seguimiento" : ""}
+                          </span>
+                        )}
+                        {item.seguimiento && (
+                          <span className="badge">
+                            {item.seguimiento.resueltas} de {item.seguimiento.total} resueltas
+                          </span>
+                        )}
+                      </div>
                       <div className="item-label" style={{ marginBottom: 0 }}>
                         <span>
                           {[item.metaAutor, item.metaMedio, item.metaFecha].filter(Boolean).join(" · ") || "Sin metadatos"}
@@ -406,45 +424,29 @@ export default function Biblioteca() {
                         </div>
                       )}
                     </div>
-                    {/* Etiquetas y botones en su propio bloque, que pasa a la línea de abajo si no cabe: así el título
-                        nunca se aprieta hasta quedar una palabra por línea. */}
-                    <div className="biblioteca-fila-acciones">
-                    <span className="badge">
-                      {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
-                      {item.problemasConExplicacion} con explicación
-                    </span>
-                    {item.versionNumero && (
-                      <span className="badge">
-                        Versión {item.versionNumero}
-                        {item.seguimiento ? " · seguimiento" : ""}
-                      </span>
-                    )}
-                    {item.seguimiento && (
-                      <span className="badge">
-                        {item.seguimiento.resueltas} de {item.seguimiento.total} resueltas
-                      </span>
-                    )}
-                    <Link href={`/analisis/${item.id}`}>
-                      <button>Ver reporte</button>
-                    </Link>
-                    {/* MejoraLab (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
-                    {puedeMejorar(item) && (
-                      <Link href={`/analisis/${item.id}/mejoralab`} title="Corregir el texto con sus puntos de mejora a la vista">
-                        <button>MejoraLab</button>
+                    {/* Debajo, todos los botones en una misma línea, también el de eliminar. */}
+                    <div className="biblioteca-fila-botones">
+                      <Link href={`/analisis/${item.id}`}>
+                        <button>Ver reporte</button>
                       </Link>
-                    )}
-                    {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}
-                    {identidad?.isAdmin &&
-                      (deletingAnalisisId === item.id ? (
-                        <span className="actions" style={{ margin: 0 }}>
-                          <button onClick={() => setDeletingAnalisisId(null)}>Cancelar</button>
-                          <button onClick={() => confirmarEliminarAnalisis(item.id)}>Confirmar</button>
-                        </span>
-                      ) : (
-                        <button onClick={() => setDeletingAnalisisId(item.id)} aria-label="Eliminar">
-                          🗑
-                        </button>
-                      ))}
+                      {/* MejoraLab (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
+                      {puedeMejorar(item) && (
+                        <Link href={`/analisis/${item.id}/mejoralab`} title="Corregir el texto con sus puntos de mejora a la vista">
+                          <button>MejoraLab</button>
+                        </Link>
+                      )}
+                      {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}
+                      {identidad?.isAdmin &&
+                        (deletingAnalisisId === item.id ? (
+                          <>
+                            <button onClick={() => setDeletingAnalisisId(null)}>Cancelar</button>
+                            <button onClick={() => confirmarEliminarAnalisis(item.id)}>Confirmar</button>
+                          </>
+                        ) : (
+                          <button onClick={() => setDeletingAnalisisId(item.id)} aria-label="Eliminar">
+                            🗑
+                          </button>
+                        ))}
                     </div>
                   </div>
                 )

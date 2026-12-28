@@ -561,6 +561,36 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* Fila de la Biblioteca (dic 2026): título con sus estadísticas al lado y, debajo, todos los botones en una línea. */
+.biblioteca-fila-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.biblioteca-fila-titulo .badge {
+  white-space: nowrap;
+}
+.biblioteca-fila-botones {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  /* Alineados con el título: debajo de la casilla y del círculo con las iniciales. */
+  padding-left: calc(13px + 2rem + 1.5rem);
+  overflow-x: auto;
+}
+.biblioteca-fila-botones button {
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .biblioteca-fila-botones {
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+}
+
 .avatar {
   flex-shrink: 0;
   width: 2rem;
