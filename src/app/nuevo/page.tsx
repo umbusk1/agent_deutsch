@@ -1,5 +1,6 @@
 "use client";
 
+import { AvisoMejoraLab, marcarAvisoMejoraLab } from "@/components/AvisoMejoraLab";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { useSetAppChrome } from "@/lib/appChrome";
@@ -1972,7 +1973,7 @@ export default function Home() {
               Descargar solo texto (.md)
             </button>
             <button
-              className="primary"
+              className={versionDeId || !guardadoId ? "primary" : undefined}
               onClick={() =>
                 descargarReporteHtml(
                   reporteRef.current,
@@ -1984,7 +1985,19 @@ export default function Home() {
             >
               Descargar reporte con mapa
             </button>
+            {!versionDeId && guardadoId && (
+              <button
+                className="primary"
+                onClick={() => {
+                  marcarAvisoMejoraLab(guardadoId);
+                  router.push(`/analisis/${guardadoId}/mejoralab`);
+                }}
+              >
+                Abrir MejoraLab
+              </button>
+            )}
           </div>
+          <AvisoMejoraLab analisisId={guardadoId} activo={!versionDeId && Boolean(guardadoId)} />
         </div>
       )}
     </div>

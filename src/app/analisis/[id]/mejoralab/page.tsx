@@ -1,5 +1,6 @@
 "use client";
 
+import { marcarAvisoMejoraLab } from "@/components/AvisoMejoraLab";
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -122,6 +123,8 @@ function textoInicial(t: string, esBorrador = false): { texto: string; unidos: n
  */
 export default function MejoraLabPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // Con MejoraLab abierto, la invitación al salir del reporte ya no hace falta.
+  useEffect(() => marcarAvisoMejoraLab(id), [id]);
   const router = useRouter();
 
   const [registro, setRegistro] = useState<AnalisisGuardado | null>(null);
