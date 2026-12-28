@@ -205,6 +205,14 @@ export default function Home() {
   const [versionDeId, setVersionDeId] = useState<string | null>(null);
   const [versionTextoBase, setVersionTextoBase] = useState("");
   const [guardadoId, setGuardadoId] = useState<string | null>(null);
+
+  // Analizar el mismo texto desde cero, como uno nuevo (dic 2026, pedido de Moisés): deja de ser una versión del
+  // análisis de antes. Sirve, por ejemplo, para volver a analizar un texto cuyas versiones se eliminaron.
+  function analizarComoTextoNuevo() {
+    setVersionDeId(null);
+    setVersionTextoBase("");
+    window.history.replaceState(null, "", "/nuevo");
+  }
   const [guardadoVersionNumero, setGuardadoVersionNumero] = useState<number | null>(null);
 
   // Sin pregunta clara: si el Paso 1 no acepta ningún problema genuino, el análisis se detiene ahí, pero ya no
@@ -1338,9 +1346,15 @@ export default function Home() {
             </p>
           )}
           {versionDeId && texto.trim() === versionTextoBase.trim() && (
-            <p className="loading" style={{ marginTop: "0.5rem" }}>
-              Todavía no has cambiado nada del texto: no hay una versión nueva que analizar.
-            </p>
+            <div style={{ marginTop: "0.5rem" }}>
+              <p className="loading" style={{ marginBottom: "0.5rem" }}>
+                Todavía no has cambiado nada del texto: no hay una versión nueva que analizar. Si quieres analizar
+                este mismo texto desde cero, como uno nuevo, puedes hacerlo (cuenta como un análisis de tu cupo).
+              </p>
+              <button type="button" onClick={analizarComoTextoNuevo}>
+                Analizarlo como texto nuevo
+              </button>
+            </div>
           )}
           {!versionDeId && quota && !quota.unlimited && (
             <p className="loading" style={{ marginTop: "0.75rem" }}>

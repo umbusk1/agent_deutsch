@@ -36,6 +36,9 @@ export type Seguimiento = {
   /** Sugerencias escritas aparte para las tarjetas que el análisis dejó sin una (dic 2026). Se piden una sola vez
    * por texto y pasan a cada versión nueva junto con lo demás. */
   sugerencias?: Record<string, string>;
+  /** Solo en lo que devuelve la ruta: cuántas veces se evaluó cada tarjeta de este texto, y el tope (null: sin tope). */
+  evaluaciones?: Record<string, number>;
+  limiteEvaluaciones?: number | null;
 };
 
 /** Lo que la página manda por cada tarjeta que necesita una sugerencia. */

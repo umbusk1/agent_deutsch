@@ -9,7 +9,13 @@ import { crearRespuestaSse } from "@/lib/sse-stream";
 import { consumoEnCurso } from "@/lib/consumo-servidor";
 import { desbloquearTextoMejora, MEJORA_TEXTOS_LIMIT_SEMANAL } from "@/lib/usage";
 import { MAX_CARACTERES_BORRADOR } from "@/lib/taller";
-import { guardarSeguimiento, obtenerSeguimiento } from "@/lib/seguimiento";
+import {
+  guardarSeguimiento,
+  MAX_EVALUACIONES_POR_TARJETA,
+  obtenerEvaluaciones,
+  obtenerSeguimiento,
+  sumarEvaluacion,
+} from "@/lib/seguimiento";
 import { seguimientoSchema, seguimientoSystem, seguimientoUser } from "@/lib/prompts-seguimiento";
 import {
   MAX_OBSERVACIONES_POR_RONDA,
@@ -199,7 +205,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const cargado = await cargarYAutorizar(request, id);
     if ("error" in cargado) return cargado.error;
-    return NextResponse.json(await conHistorial(cargado.analisis, await obtenerSeguimiento(id)));
+    const seguimiento = await conHistorial(cargado.analisis, await obtenerSeguimiento(id));
+    // Cuántas veces se evaluó cada tarjeta de este texto, y el tope (sin tope para un admin).
+    const raizId = cargado.analisis.versionRaizId ?? cargado.analisis.id;
+    const evaluaciones = await obtenerEvaluaciones(raizId);
+    const limiteEvaluaciones = cargado.user.role === "admin" ? null : MAX_EVALUACIONES_POR_TARJETA;
+    return NextResponse.json({ ...seguimiento, evaluaciones, limiteEvaluaciones });
   } catch (error) {
     console.error(error);
     return NextResponse.json(
@@ -247,6 +258,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (observaciones.length !== 1) {
       return NextResponse.json({ error: "Falta la tarjeta que hay que revisar." }, { status: 400 });
     }
+    // Regla «5 x 5 x 5» (dic 2026): quien no es admin tiene 5 evaluaciones por tarjeta en cada texto.
+    const raizId = cargado.analisis.versionRaizId ?? cargado.analisis.id;
+    const clave = observaciones[0].clave;
+    if (user.role !== "admin") {
+      const usadas = (await obtenerEvaluaciones(raizId))[clave] ?? 0;
+      if (usadas >= MAX_EVALUACIONES_POR_TARJETA) {
+        return NextResponse.json(
+          {
+            error: `Ya usaste las ${MAX_EVALUACIONES_POR_TARJETA} evaluaciones de esta tarjeta en este texto. Puedes seguir corrigiendo y usar «Revisar mis cambios».`,
+          },
+          { status: 429 }
+        );
+      }
+    }
     if (user.role !== "admin") {
       const { desbloqueado } = await desbloquearTextoMejora(user.username, id);
       if (!desbloqueado) {
@@ -263,7 +288,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       for (const n of nuevos) seguimiento.resultados[n.clave] = n;
       seguimiento.rondas.push({ fecha: ahora, revisados: nuevos.length });
       await guardarSeguimiento(id, seguimiento);
-      enviar({ seguimiento });
+      // Se cuenta solo una evaluación que sí devolvió resultado.
+      await sumarEvaluacion(raizId, clave);
+      const evaluaciones = await obtenerEvaluaciones(raizId);
+      enviar({ seguimiento: { ...seguimiento, evaluaciones } });
     });
   }
 

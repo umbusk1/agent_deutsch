@@ -7,7 +7,7 @@ const WEEK_TTL_SECONDS = 9 * 24 * 60 * 60;
 export const COMPARACION_LIMIT_SEMANAL = 2;
 
 /** Cupo semanal de TEXTOS (no de intentos ni de sesiones) para Mejora — fijo, no configurable por usuario. */
-export const MEJORA_TEXTOS_LIMIT_SEMANAL = 2;
+export const MEJORA_TEXTOS_LIMIT_SEMANAL = 5; // dic 2026: subido de 2 a 5 (pedido de Moisés)
 
 let redis: Redis | null = null;
 
