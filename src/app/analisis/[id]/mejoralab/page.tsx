@@ -926,6 +926,15 @@ function TarjetaPunto({
               <strong>Una forma de resolverlo:</strong> {revisado.ejemplo}
             </p>
           )}
+          {estado?.tipo === "revisado" && estado.resultado.estado !== "resuelto" && !estado.resultado.ejemplo && (
+            <p className="loading" style={{ fontSize: "0.85rem" }}>
+              ¿No sabes qué le falta?{" "}
+              <button type="button" onClick={onRevisarDeNuevo}>
+                Pedir una forma de resolverlo
+              </button>{" "}
+              (se revisa con tu próximo «Revisar mis cambios»)
+            </p>
+          )}
           {estado?.tipo === "revisado" && estado.resultado.estado === "resuelto" && (
             <p className="loading" style={{ fontSize: "0.85rem" }}>
               {estado.cambiadaDespues
