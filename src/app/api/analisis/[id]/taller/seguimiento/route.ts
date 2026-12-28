@@ -152,6 +152,44 @@ async function conHistorial(analisis: AnalisisGuardado, seguimiento: Seguimiento
   return { ...seguimiento, resultados };
 }
 
+/** Una llamada al modelo para las observaciones dadas. Devuelve los resultados válidos y las que no volvieron. */
+async function pedirRevision(textoActual: string, observaciones: ObservacionParaRevisar[], ahora: string) {
+  const porClave = new Map(observaciones.map((o) => [o.clave, o]));
+  const nuevos: ResultadoSeguimiento[] = [];
+  if (observaciones.length === 0) return { nuevos, porClave };
+  const crudo = await callTool<{ resultados?: unknown }>({
+    system: seguimientoSystem,
+    user: seguimientoUser(textoActual, observaciones),
+    toolName: "registrar_revision",
+    toolDescription: "Registra, para cada observación de la lista, si el cambio del autor la resolvió.",
+    inputSchema: seguimientoSchema,
+    strict: true,
+    maxTokens: 6000,
+    timeoutMs: 120_000,
+  });
+  for (const r of Array.isArray(crudo.resultados) ? crudo.resultados : []) {
+    if (!r || typeof r !== "object") continue;
+    const { clave, estado, comentario, ejemplo } = r as Record<string, unknown>;
+    const o = typeof clave === "string" ? porClave.get(clave) : undefined;
+    if (!o || !ESTADOS.includes(estado as EstadoSeguimiento)) continue;
+    porClave.delete(o.clave);
+    nuevos.push({
+      clave: o.clave,
+      estado: estado as EstadoSeguimiento,
+      comentario: typeof comentario === "string" ? comentario.trim() : "",
+      ejemplo: estado !== "resuelto" && typeof ejemplo === "string" ? ejemplo.trim() : "",
+      parrafoRevisado: o.parrafoActual,
+      fraseRevisada: o.fraseActual,
+      ...(o.forzado ? { forzado: true } : {}),
+      revisadoEn: ahora,
+    });
+  }
+  if (nuevos.length === 0) {
+    throw new Error("La revisión no devolvió resultados válidos. No se guardó nada; intenta de nuevo.");
+  }
+  return { nuevos, porClave };
+}
+
 /** Lo ya revisado de este análisis. No llama al modelo. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -185,6 +223,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     lista?: unknown;
     originales?: unknown;
     rangos?: unknown;
+    soloUna?: unknown;
   } | null;
   const textoActual = typeof body?.texto === "string" ? body.texto : "";
   if (!textoActual.trim()) return NextResponse.json({ error: "El texto está vacío." }, { status: 400 });
@@ -197,6 +236,32 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { error: `Son demasiadas observaciones para una sola revisión (más de ${MAX_OBSERVACIONES_POR_RONDA}).` },
       { status: 400 }
     );
+  }
+
+  // «Pedir una forma de resolverlo» / «Revisar de nuevo este punto» (dic 2026): revisa UNA tarjeta enseguida, sin crear
+  // versión nueva. El resultado queda guardado en esta misma versión.
+  if (body?.soloUna === true) {
+    if (observaciones.length !== 1) {
+      return NextResponse.json({ error: "Falta la tarjeta que hay que revisar." }, { status: 400 });
+    }
+    if (user.role !== "admin") {
+      const { desbloqueado } = await desbloquearTextoMejora(user.username, id);
+      if (!desbloqueado) {
+        return NextResponse.json(
+          { error: `Ya usaste MejoraLab con ${MEJORA_TEXTOS_LIMIT_SEMANAL} textos esta semana.` },
+          { status: 429 }
+        );
+      }
+    }
+    return crearRespuestaSse(request, "seguimiento-una", async (enviar) => {
+      const ahora = new Date().toISOString();
+      const { nuevos } = await pedirRevision(textoActual, observaciones, ahora);
+      const seguimiento = await conHistorial(cargado.analisis, await obtenerSeguimiento(id));
+      for (const n of nuevos) seguimiento.resultados[n.clave] = n;
+      seguimiento.rondas.push({ fecha: ahora, revisados: nuevos.length });
+      await guardarSeguimiento(id, seguimiento);
+      enviar({ seguimiento });
+    });
   }
 
   // Cada revisión deja una versión nueva del texto en la Biblioteca: mismas reglas que una versión analizada
@@ -229,43 +294,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
 
   return crearRespuestaSse(request, "seguimiento", async (enviar) => {
-    const crudo: { resultados?: unknown } =
-      observaciones.length === 0
-        ? { resultados: [] }
-        : await callTool<{ resultados?: unknown }>({
-            system: seguimientoSystem,
-            user: seguimientoUser(textoActual, observaciones),
-            toolName: "registrar_revision",
-            toolDescription: "Registra, para cada observación de la lista, si el cambio del autor la resolvió.",
-            inputSchema: seguimientoSchema,
-            strict: true,
-            maxTokens: 6000,
-            timeoutMs: 120_000,
-          });
-
-    const porClave = new Map(observaciones.map((o) => [o.clave, o]));
     const ahora = new Date().toISOString();
-    const nuevos: ResultadoSeguimiento[] = [];
-    for (const r of Array.isArray(crudo.resultados) ? crudo.resultados : []) {
-      if (!r || typeof r !== "object") continue;
-      const { clave, estado, comentario, ejemplo } = r as Record<string, unknown>;
-      const o = typeof clave === "string" ? porClave.get(clave) : undefined;
-      if (!o || !ESTADOS.includes(estado as EstadoSeguimiento)) continue;
-      porClave.delete(o.clave);
-      nuevos.push({
-        clave: o.clave,
-        estado: estado as EstadoSeguimiento,
-        comentario: typeof comentario === "string" ? comentario.trim() : "",
-        ejemplo: estado !== "resuelto" && typeof ejemplo === "string" ? ejemplo.trim() : "",
-        parrafoRevisado: o.parrafoActual,
-        fraseRevisada: o.fraseActual,
-        ...(o.forzado ? { forzado: true } : {}),
-        revisadoEn: ahora,
-      });
-    }
-    if (observaciones.length > 0 && nuevos.length === 0) {
-      throw new Error("La revisión no devolvió resultados válidos. No se guardó nada; intenta de nuevo.");
-    }
+    const { nuevos, porClave } = await pedirRevision(textoActual, observaciones, ahora);
 
     const seguimiento = await conHistorial(anterior, await obtenerSeguimiento(id));
     for (const n of nuevos) seguimiento.resultados[n.clave] = n;

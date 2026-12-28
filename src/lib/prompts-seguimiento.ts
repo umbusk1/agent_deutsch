@@ -16,8 +16,10 @@ Reglas:
 - "pendiente": el problema sigue igual, o el cambio no lo toca.
 - Ante la duda entre "resuelto" y "a_medias", elige "resuelto" solo si podrías explicar por qué el problema ya no está.
 - El comentario va dirigido al autor, tratándolo de "tú" (nunca de "vos"), en español neutro, en una o dos frases cortas y simples. Si no está resuelto, di qué le falta en concreto. Sin jerga técnica: no uses palabras como "pieza", "variante", "mecanismo", "eslabón" ni códigos como E1 o A3.
+- No repitas la observación ni la sugerencia con otras palabras: el autor ya las tiene a la vista en la tarjeta. En el comentario di solo qué cambió y qué falta todavía, en lo posible en una sola frase. Si lo que falta es lo mismo que en la revisión anterior, dilo en pocas palabras y deja que el ejemplo muestre cómo hacerlo.
+- Si el párrafo de ahora es igual al original (el autor todavía no lo cambió), el comentario dice en una frase qué tendría que agregar o cambiar, sin repetir la observación.
 - Si la observación trae una revisión anterior, mantén el mismo criterio: si en esa revisión dijiste qué faltaba y el autor lo agregó, no le pidas ahora otra cosa distinta. No exijas más de lo que pedía la observación.
-- "ejemplo": si no está resuelto, da UN ejemplo concreto de cómo podría quedar resuelto, en una o dos frases: por ejemplo, una oración que el autor podría agregar o la forma en que podría reescribir la frase. Es una idea para guiarlo, con sus propias palabras del texto cuando se pueda. Si está resuelto, deja "ejemplo" vacío ("").
+- "ejemplo": si no está resuelto, da UN ejemplo concreto de cómo podría quedar resuelto, en una o dos frases: por ejemplo, una oración que el autor podría agregar o la forma en que podría reescribir la frase. Que sea un ejemplo de texto, no una nueva explicación del problema, y distinto de la sugerencia que ya se le dio. Es una idea para guiarlo, con sus propias palabras del texto cuando se pueda. Si está resuelto, deja "ejemplo" vacío ("").
 - Devuelve exactamente una respuesta por cada observación, con su misma clave.`;
 
 export function seguimientoUser(textoActual: string, observaciones: ObservacionParaRevisar[]): string {
