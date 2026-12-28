@@ -57,9 +57,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       });
     }
 
+    // «Original» nunca muestra otra versión (dic 2026, palabras de Moisés): si falta la versión 1 y no se pegó, no
+    // se manda ningún texto, solo los datos del texto para el título.
     return NextResponse.json({
       id: encontrado.id,
-      texto: encontrado.texto ?? "",
+      texto: numero === 1 ? encontrado.texto ?? "" : "",
       metaTitulo: encontrado.metaTitulo,
       metaAutor: encontrado.metaAutor,
       metaMedio: encontrado.metaMedio,

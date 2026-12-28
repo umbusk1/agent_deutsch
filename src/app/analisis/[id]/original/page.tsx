@@ -99,8 +99,8 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
         </p>
       ) : original.faltaLaPrimera ? (
         <p className="warning-note">
-          La versión 1 de este texto ya no está guardada (quizá se eliminó). Te muestro la versión más antigua que
-          queda: la versión {original.versionNumero}.
+          El texto original de este análisis ya no está guardado (quizá se eliminó su versión 1).
+          {original.puedePegar ? " Puedes pegarlo abajo para que quede guardado." : ""}
         </p>
       ) : (
         <p className="loading" style={{ marginBottom: "0.5rem" }}>
@@ -110,7 +110,7 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
       <div className="card">
         <h1 style={{ marginBottom: "0.25rem" }}>{original.metaTitulo || "(sin título)"}</h1>
         {autorYMedio && <p className="quote">{autorYMedio}</p>}
-        {parrafos.length === 0 ? (
+        {original.faltaLaPrimera && !original.pegadoEn ? null : parrafos.length === 0 ? (
           <p className="loading">Este análisis no guardó el texto.</p>
         ) : (
           parrafos.map((p, i) => (
