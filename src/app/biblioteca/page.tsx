@@ -446,8 +446,17 @@ export default function Biblioteca() {
                     </div>
                     {/* Debajo, todos los botones en una misma línea, también el de eliminar. */}
                     <div className="biblioteca-fila-botones">
-                      <Link href={`/analisis/${item.id}`}>
-                        <button>Ver reporte</button>
+                      {/* Orden pedido por Moisés (dic 2026): Original, Datos básicos, Reporte inicial, MejoraLab, Eliminar. */}
+                      <Link href={`/analisis/${item.id}/original`} title="Leer el texto de esta versión">
+                        <button>Original</button>
+                      </Link>
+                      {puedeEditar(item) && (
+                        <button onClick={() => comenzarEdicion(item)} title="Cambiar el título, el autor, el medio o la fecha">
+                          Datos básicos
+                        </button>
+                      )}
+                      <Link href={`/analisis/${item.reporteId}`} title="El reporte del análisis completo">
+                        <button>Reporte inicial</button>
                       </Link>
                       {/* MejoraLab (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
                       {puedeMejorar(item) && (
@@ -455,7 +464,6 @@ export default function Biblioteca() {
                           <button>MejoraLab</button>
                         </Link>
                       )}
-                      {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}
                       {identidad?.isAdmin &&
                         (deletingAnalisisId === item.id ? (
                           <>
@@ -463,7 +471,7 @@ export default function Biblioteca() {
                             <button onClick={() => confirmarEliminarAnalisis(item.id)}>Confirmar</button>
                           </>
                         ) : (
-                          <button onClick={() => setDeletingAnalisisId(item.id)} aria-label="Eliminar">
+                          <button onClick={() => setDeletingAnalisisId(item.id)} aria-label="Eliminar" title="Eliminar">
                             🗑
                           </button>
                         ))}

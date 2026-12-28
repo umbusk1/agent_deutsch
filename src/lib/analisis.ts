@@ -130,6 +130,9 @@ export type AnalisisResumen = {
   versionNumero?: number;
   /** Solo en versiones de seguimiento: cuántas observaciones de la lista quedaron resueltas. */
   seguimiento?: { resueltas: number; total: number };
+  /** Dónde está el reporte del análisis completo de esta fila («Reporte inicial»). En una versión de seguimiento es
+   * el de la versión que sí se analizó completa; en las demás, el propio. */
+  reporteId: string;
 };
 
 export function iniciales(nombreCompleto: string | undefined, fallback: string): string {
@@ -284,6 +287,7 @@ export async function listarAnalisis(usuario?: string): Promise<AnalisisResumen[
         creadoEn: r.creadoEn,
         editadoPor: r.editadoPor,
         editadoEn: r.editadoEn,
+        reporteId: r.seguimiento?.baseId ?? r.id,
         ...(r.versionNumero !== undefined ? { versionNumero: r.versionNumero } : {}),
         ...(r.seguimiento
           ? {
