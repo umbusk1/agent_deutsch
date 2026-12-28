@@ -17,6 +17,11 @@ export type ResultadoSeguimiento = {
   fraseRevisada?: string;
   /** Si no quedó resuelto: un ejemplo concreto de qué haría falta (dic 2026). */
   ejemplo?: string;
+  /** true si el autor pidió a propósito volver a revisarlo («Revisar de nuevo este punto»). Solo entonces un
+   * resultado nuevo puede quitarle el «Resuelto» que tuvo en una versión anterior. */
+  forzado?: boolean;
+  /** true si el «Resuelto» se recuperó de una versión anterior (ver conHistorial en la ruta). */
+  recuperado?: boolean;
   revisadoEn: string;
 };
 
@@ -45,6 +50,8 @@ export type ObservacionParaRevisar = {
   /** Lo que dijo la revisión anterior de este mismo punto, si la hubo: así no se contradice. */
   estadoAnterior?: EstadoSeguimiento | null;
   comentarioAnterior?: string;
+  /** true si el autor pidió revisarlo otra vez a propósito. */
+  forzado?: boolean;
 };
 
 export const ETIQUETAS_SEGUIMIENTO: Record<EstadoSeguimiento, string> = {

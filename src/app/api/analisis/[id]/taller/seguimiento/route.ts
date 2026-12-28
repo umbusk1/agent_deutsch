@@ -19,6 +19,7 @@ import {
   type EstadoSeguimiento,
   type ObservacionParaRevisar,
   type ResultadoSeguimiento,
+  type Seguimiento,
 } from "@/lib/seguimiento-tipos";
 
 // Una sola llamada al modelo (con a lo sumo un reintento por marcador mal formado, ver callTool). 300s es un valor
@@ -73,6 +74,7 @@ function limpiarObservaciones(valor: unknown): ObservacionParaRevisar[] {
         ? (r.estadoAnterior as EstadoSeguimiento)
         : null,
       comentarioAnterior: texto(r.comentarioAnterior),
+      forzado: r.forzado === true,
     });
   }
   return res;
@@ -120,13 +122,43 @@ function limpiarOriginales(valor: unknown): Record<string, { frase: string; parr
   return res;
 }
 
+/**
+ * Candado hacia atrás (dic 2026, pedido de Moisés): si un punto quedó «Resuelto» en esta versión o en cualquiera de
+ * las anteriores del mismo texto, cuenta como resuelto, salvo que después el autor haya pedido a propósito volver a
+ * revisarlo. Antes del candado, una revisión podía quitarle el «Resuelto» a un punto solo porque se tocó su párrafo.
+ */
+async function conHistorial(analisis: AnalisisGuardado, seguimiento: Seguimiento): Promise<Seguimiento> {
+  const resultados = { ...seguimiento.resultados };
+  let actual: AnalisisGuardado | null = analisis;
+  const vistos = new Set<string>();
+  while (actual && !vistos.has(actual.id) && vistos.size < 100) {
+    vistos.add(actual.id);
+    for (const o of actual.seguimiento?.observaciones ?? []) {
+      if (o.estado !== "resuelto") continue;
+      const hoy = resultados[o.clave];
+      if (hoy?.estado === "resuelto" || hoy?.forzado) continue;
+      resultados[o.clave] = {
+        clave: o.clave,
+        estado: "resuelto",
+        comentario: o.comentario,
+        parrafoRevisado: "",
+        fraseRevisada: o.fraseActual,
+        recuperado: true,
+        revisadoEn: actual.seguimiento?.fecha ?? actual.creadoEn,
+      };
+    }
+    actual = actual.versionAnteriorId ? await obtenerAnalisis(actual.versionAnteriorId) : null;
+  }
+  return { ...seguimiento, resultados };
+}
+
 /** Lo ya revisado de este análisis. No llama al modelo. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
     const cargado = await cargarYAutorizar(request, id);
     if ("error" in cargado) return cargado.error;
-    return NextResponse.json(await obtenerSeguimiento(id));
+    return NextResponse.json(await conHistorial(cargado.analisis, await obtenerSeguimiento(id)));
   } catch (error) {
     console.error(error);
     return NextResponse.json(
@@ -227,6 +259,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         ejemplo: estado !== "resuelto" && typeof ejemplo === "string" ? ejemplo.trim() : "",
         parrafoRevisado: o.parrafoActual,
         fraseRevisada: o.fraseActual,
+        ...(o.forzado ? { forzado: true } : {}),
         revisadoEn: ahora,
       });
     }
@@ -234,7 +267,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       throw new Error("La revisión no devolvió resultados válidos. No se guardó nada; intenta de nuevo.");
     }
 
-    const seguimiento = await obtenerSeguimiento(id);
+    const seguimiento = await conHistorial(anterior, await obtenerSeguimiento(id));
     for (const n of nuevos) seguimiento.resultados[n.clave] = n;
     if (nuevos.length > 0) seguimiento.rondas.push({ fecha: ahora, revisados: nuevos.length });
 
@@ -282,8 +315,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     };
     await guardarVersionSeguimiento(version);
     await registrarVersion(raizId, version.id);
-    // La versión nueva arranca con todo lo ya revisado, así MejoraLab muestra los mismos estados ahí.
-    await Promise.all([guardarSeguimiento(id, seguimiento), guardarSeguimiento(version.id, seguimiento)]);
+    // La versión nueva arranca con todo lo ya revisado, así MejoraLab muestra los mismos estados ahí. Lo guardado en
+    // la versión de antes no se toca: así cada versión conserva sus propios resultados.
+    await guardarSeguimiento(version.id, seguimiento);
     enviar({ seguimiento, faltaron: [...porClave.keys()], versionId: version.id, versionNumero: numero });
   });
 }

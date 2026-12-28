@@ -377,6 +377,7 @@ export default function MejoraLabPage({ params }: { params: Promise<{ id: string
           observacion: {
             estadoAnterior: guardado?.estado ?? null,
             comentarioAnterior: guardado?.comentario ?? "",
+            forzado: forzados.has(p.clave),
             clave: p.clave,
             titulo: p.titulo,
             resumen: p.resumen,
@@ -937,6 +938,7 @@ function TarjetaPunto({
           )}
           {estado?.tipo === "revisado" && estado.resultado.estado === "resuelto" && (
             <p className="loading" style={{ fontSize: "0.85rem" }}>
+              {estado.resultado.recuperado ? "Lo resolviste en una versión anterior. " : ""}
               {estado.cambiadaDespues
                 ? "Cambiaste esta frase después de resolverla. Sigue contando como resuelta; si quieres, pide que se revise otra vez."
                 : "Resuelto: queda así aunque sigas corrigiendo otras partes."}{" "}
