@@ -1335,3 +1335,16 @@ button:disabled {
   outline: 2px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
+
+/* Lupa del mapa de dependencias (dic 2026). */
+.mapa-lupa {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+.mapa-lupa button {
+  padding: 0.25rem 0.7rem;
+  font-size: 0.9rem;
+}

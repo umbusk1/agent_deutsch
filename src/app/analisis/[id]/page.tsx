@@ -82,16 +82,6 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
           {/* La ruta GET solo manda la lista del supervisor a un admin. */}
           {registro.supervision && <SupervisionAdmin supervision={registro.supervision} />}
           <div className="actions">
-            {/* MejoraLab (Sprint 5): corregir el texto con los puntos flojos a la vista, probar arreglos y
-                analizarlo como versión nueva. Solo el autor (el servidor lo vuelve a comprobar). */}
-            {registro.texto && registro.usuario === usuarioActual && (
-              <button
-                className={registro.seguimiento ? "primary" : undefined}
-                onClick={() => router.push(`/analisis/${registro.id}/mejoralab`)}
-              >
-                {registro.seguimiento ? "Seguir corrigiendo en MejoraLab" : "Abrir MejoraLab"}
-              </button>
-            )}
             <button
               onClick={() =>
                 download(
@@ -105,7 +95,6 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
               Descargar solo texto (.md)
             </button>
             <button
-              className={registro.seguimiento ? undefined : "primary"}
               onClick={() =>
                 descargarReporteHtml(
                   reporteRef.current,
@@ -119,6 +108,16 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
             >
               Descargar reporte con mapa
             </button>
+            {/* MejoraLab (Sprint 5): corregir el texto con los puntos flojos a la vista, probar arreglos y
+                analizarlo como versión nueva. Solo el autor (el servidor lo vuelve a comprobar). */}
+            {registro.texto && registro.usuario === usuarioActual && (
+              <button
+                className="primary"
+                onClick={() => router.push(`/analisis/${registro.id}/mejoralab`)}
+              >
+                {registro.seguimiento ? "Seguir corrigiendo en MejoraLab" : "Abrir MejoraLab"}
+              </button>
+            )}
           </div>
         </div>
       )}

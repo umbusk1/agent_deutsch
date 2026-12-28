@@ -10,6 +10,9 @@ import {
   type NodoDibujo,
 } from "@/lib/mapa";
 import type { MapaDependencias as Mapa, TipoEslabon } from "@/lib/types";
+import { useState } from "react";
+
+const ZOOMS = [1, 1.5, 2, 2.5, 3];
 import { Ayuda } from "@/components/Ayuda";
 import { etiquetaAfirmacion, limpiarCodigos } from "@/lib/codigos";
 
@@ -174,13 +177,47 @@ export function DibujoMapa({ mapa }: { mapa: Mapa }) {
   const hayDebil = eslabonMasDebil(mapa) !== null;
   const { ubicados, trazos, anchoTotal, altoTotal } = ubicar(nodos, flechas, niveles);
   const margen = 8;
+  // Dic 28 (pedido de Moisés): una lupa para ampliar el mapa y poder leerlo. Ampliado, se recorre con la barra.
+  const [nivel, setNivel] = useState(0);
+  const zoom = ZOOMS[nivel];
 
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div>
+      <div className="mapa-lupa">
+        <button
+          type="button"
+          onClick={() => setNivel((n) => Math.min(ZOOMS.length - 1, n + 1))}
+          disabled={nivel === ZOOMS.length - 1}
+          title="Ampliar el mapa"
+          aria-label="Ampliar el mapa"
+        >
+          🔍 +
+        </button>
+        <button
+          type="button"
+          onClick={() => setNivel((n) => Math.max(0, n - 1))}
+          disabled={nivel === 0}
+          title="Reducir el mapa"
+          aria-label="Reducir el mapa"
+        >
+          −
+        </button>
+        {nivel > 0 && (
+          <span className="loading" style={{ fontSize: "0.8rem" }}>
+            Ampliado {Math.round(zoom * 100)}%. Desliza para recorrerlo.
+          </span>
+        )}
+      </div>
+    <div style={{ overflow: "auto", maxHeight: nivel > 0 ? "80vh" : undefined }}>
       <svg
+        data-mapa-zoom={nivel > 0 ? "si" : undefined}
         viewBox={`${-margen} ${-margen} ${anchoTotal + margen * 2} ${altoTotal + margen * 2}`}
-        width="100%"
-        style={{ maxWidth: anchoTotal + margen * 2, minWidth: Math.min(anchoTotal, 520), display: "block", margin: "0 auto" }}
+        width={nivel > 0 ? `${zoom * 100}%` : "100%"}
+        style={
+          nivel > 0
+            ? { display: "block", margin: "0 auto", maxWidth: "none" }
+            : { maxWidth: anchoTotal + margen * 2, minWidth: Math.min(anchoTotal, 520), display: "block", margin: "0 auto" }
+        }
         role="img"
         aria-label="Mapa de dependencias del texto"
       >
@@ -248,6 +285,7 @@ export function DibujoMapa({ mapa }: { mapa: Mapa }) {
           );
         })}
       </svg>
+    </div>
       <p className="loading" style={{ fontSize: "0.8rem", marginTop: "0.5rem" }}>
         Se lee de arriba abajo: cada flecha dice &ldquo;esto hace falta para lo siguiente&rdquo;. Punteado gris: detalle
         suelto. Punteado rojo: una pieza que el texto no dice. Flecha amarilla punteada: flecha floja.

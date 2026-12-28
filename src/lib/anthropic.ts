@@ -29,6 +29,20 @@ const ESFUERZO_POR_DEFECTO = "high" as const;
  * dentro de la misma llamada. */
 const BETAS_RESPALDO = ["server-side-fallback-2026-07-01"];
 
+/** Dic 28: «Subir el SMI no provoca paro» se negó una vez y pasó en la corrida siguiente con el mismo texto. El
+ * respaldo "default" de Sonnet 5.6 no reintenta todas las categorías (por ejemplo "general_harms"), así que ante
+ * una negativa el código reintenta por su cuenta: primero con el mismo modelo y después con Sonnet 5.5. */
+const MODELOS_ANTE_NEGATIVA = [MODEL, MODEL, "claude-sonnet-5-5"] as const;
+
+const MENSAJE_NEGATIVA =
+  "Claude se negó a responder este paso por una regla de seguridad, incluso después de reintentarlo tres veces. Pulsa «Reintentar este paso»; si vuelve a pasar, avísame con el nombre del texto.";
+
+function anotarNegativa(donde: string, modelo: string, intento: number, response: { stop_details?: unknown }) {
+  console.error(
+    `[negativa] ${donde} con ${modelo} (intento ${intento}): ${JSON.stringify(response.stop_details ?? null)}`
+  );
+}
+
 /** Modelo del supervisor del reporte (ver supervisor.ts): un modelo más capaz que relee el trabajo de MODEL. */
 export const SUPERVISOR_MODEL = "claude-opus-5-5";
 
@@ -144,6 +158,21 @@ function marcadorMalFormadoEn(valor: unknown): string | null {
 }
 
 async function unaLlamada<T>(params: ToolCallParams): Promise<T> {
+  for (let n = 0; n < MODELOS_ANTE_NEGATIVA.length; n++) {
+    const resultado = await unaLlamadaCon<T>(params, MODELOS_ANTE_NEGATIVA[n]);
+    if (resultado.negativa) {
+      anotarNegativa(`"${params.toolName}"`, MODELOS_ANTE_NEGATIVA[n], n + 1, resultado.negativa);
+      continue;
+    }
+    return resultado.valor;
+  }
+  throw new Error(MENSAJE_NEGATIVA);
+}
+
+async function unaLlamadaCon<T>(
+  params: ToolCallParams,
+  modelo: string
+): Promise<{ negativa: { stop_details?: unknown }; valor?: undefined } | { negativa: null; valor: T }> {
   // Sonnet 5.6 no acepta tool_choice forzado: se pide la herramienta en el prompt y, si la respuesta no la trae
   // (o el esquema no se cumplió), se intenta una vez más.
   const system = `${params.system}\n\nResponde siempre llamando a la herramienta "${params.toolName}" con tu respuesta completa. No escribas nada fuera de la herramienta.`;
@@ -152,7 +181,7 @@ async function unaLlamada<T>(params: ToolCallParams): Promise<T> {
     try {
       response = await getClient().beta.messages.create(
         {
-          model: MODEL,
+          model: modelo,
           max_tokens: params.maxTokens ?? 8000,
           system,
           messages: [{ role: "user", content: params.user }],
@@ -177,9 +206,7 @@ async function unaLlamada<T>(params: ToolCallParams): Promise<T> {
     // Se anota antes de mirar el contenido: una respuesta mal formada también se cobra.
     anotarUso(response.usage as Anthropic.Usage);
 
-    if (response.stop_reason === "refusal") {
-      throw new Error("Claude se negó a responder este paso por una regla de seguridad. Intenta de nuevo o con otro texto.");
-    }
+    if (response.stop_reason === "refusal") return { negativa: response as { stop_details?: unknown } };
     // Si hubo respaldo, vale solo lo que vino después del último bloque "fallback".
     const ultimoRespaldo = response.content.map((b) => b.type).lastIndexOf("fallback");
     const toolUse = response.content
@@ -188,7 +215,7 @@ async function unaLlamada<T>(params: ToolCallParams): Promise<T> {
     // Solo se usa la herramienta cuando la respuesta terminó en ella (con "schema_enforcement_failed" el contenido no
     // es confiable).
     if (toolUse && toolUse.type === "tool_use" && response.stop_reason === "tool_use") {
-      return toolUse.input as T;
+      return { negativa: null, valor: toolUse.input as T };
     }
     console.error(
       `[callTool] "${params.toolName}" terminó sin la herramienta (stop_reason ${response.stop_reason}), intento ${intento}.`
@@ -233,11 +260,19 @@ type FreeformCallParams = {
 // barato (relleno genérico) en vez de razonar de verdad — visto en el Paso 1 incluso con tool_choice forzado +
 // strict:true + una instrucción explícita prohibiendo el relleno.
 export async function callFreeform(params: FreeformCallParams): Promise<string> {
+  for (let n = 0; n < MODELOS_ANTE_NEGATIVA.length; n++) {
+    const texto = await unTextoLibre(params, MODELOS_ANTE_NEGATIVA[n], n + 1);
+    if (texto !== null) return texto;
+  }
+  throw new Error(MENSAJE_NEGATIVA);
+}
+
+async function unTextoLibre(params: FreeformCallParams, modelo: string, intento: number): Promise<string | null> {
   let response;
   try {
     response = await getClient().beta.messages.create(
       {
-        model: MODEL,
+        model: modelo,
         max_tokens: params.maxTokens ?? 8000,
         system: params.system,
         messages: [{ role: "user", content: params.user }],
@@ -252,7 +287,8 @@ export async function callFreeform(params: FreeformCallParams): Promise<string> 
   }
   anotarUso(response.usage as Anthropic.Usage);
   if (response.stop_reason === "refusal") {
-    throw new Error("Claude se negó a responder este paso por una regla de seguridad. Intenta de nuevo o con otro texto.");
+    anotarNegativa("texto libre", modelo, intento, response as { stop_details?: unknown });
+    return null;
   }
 
   // Con el respaldo del servidor, lo que escribió un modelo que después se negó queda antes del bloque "fallback":
