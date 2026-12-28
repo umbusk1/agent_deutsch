@@ -1,4 +1,4 @@
-import { ETIQUETA_CAMPO_VEREDICTO, ETIQUETAS_VEREDICTO, ETIQUETAS_MECANISMO } from "@/lib/etiquetas";
+import { ETIQUETA_CAMPO_VEREDICTO, ETIQUETAS_VEREDICTO } from "@/lib/etiquetas";
 import { GLOSARIO, ORDEN_GLOSARIO, type EntradaGlosario } from "@/lib/glosario";
 
 export default function AcercaDe() {
@@ -47,21 +47,18 @@ export default function AcercaDe() {
         <h2>Cómo funciona: son seis pasos</h2>
 
         <p>
-          Son los mismos seis pasos numerados que ves arriba de la pantalla mientras haces un análisis. Puedes
-          hacerlos de dos maneras. En el <strong>modo guiado</strong> (el que viene elegido), el agente hace todos los
-          pasos solo, te muestra el avance con una explicación de cada etapa y al final te entrega el reporte; después
-          puedes volver a mirar cualquier paso. En el <strong>modo experto</strong>, el agente se detiene al terminar
-          cada paso para que revises lo que encontró, lo corrijas o excluyas lo que no te interese antes de seguir.
-          Puedes cambiar de modo antes de empezar o en medio del análisis. Si un paso falla, puedes reintentar solo ese
-          paso sin empezar de nuevo. Si una palabra no te queda clara, toca el signo <strong>?</strong> que aparece junto a ella: abre
+          Son los mismos seis pasos numerados que ves arriba de la pantalla mientras haces un análisis. El agente
+          los hace todos solo, te muestra el avance con una explicación de cada etapa y al final te entrega el
+          reporte; después puedes volver a mirar cualquier paso. Si un paso falla, puedes reintentar solo ese paso
+          sin empezar de nuevo. Si una palabra no te queda clara, toca el signo <strong>?</strong> que aparece junto a ella: abre
           una explicación corta con un ejemplo. Todas esas explicaciones están juntas en el glosario, al final de
           esta página.
         </p>
 
         <ol>
           <li>
-            <strong>Texto:</strong> pegas el texto que quieres analizar y le pones un título corto, que es lo que
-            verán los demás en la Biblioteca. El autor, el medio y la fecha son opcionales. Antes de empezar, el
+            <strong>Texto:</strong> pegas el texto que quieres analizar y le pones un título corto, que es como lo
+            vas a encontrar en tu Biblioteca. El autor, el medio y la fecha son opcionales. Antes de empezar, el
             agente te dice cuántas palabras tiene el texto y te pide confirmar.
           </li>
           <li>
@@ -83,7 +80,7 @@ export default function AcercaDe() {
             presionan al lector para que deje de cuestionar algo (apelando a la vergüenza, la lealtad, la
             urgencia, la autoridad o un tabú) en vez de darle razones, y dice si cada pasaje abre o cierra el
             argumento. Segundo, dibuja el mapa de dependencias: qué afirmación del texto necesita a cuál para
-            llegar a lo que el texto quiere explicar, y dónde hay saltos o flechas flojas. Tercero, arma
+            llegar a lo que el texto quiere explicar, y dónde hay saltos o uniones que hay que reforzar. Tercero, arma
             variantes de cada explicación: cambia, una a la vez, cada pieza de su mecanismo (la causa, el
             motivo o el eslabón que hace el trabajo, no el ejemplo con que se ilustra) y mira si la explicación
             rival funciona igual de bien. Que la misma idea sirva para otros casos no cuenta en contra: es su
@@ -147,29 +144,60 @@ export default function AcercaDe() {
           convence.&rdquo;
         </p>
 
-        <p>
-          <strong>Biblioteca.</strong> Cada análisis queda guardado en tu Biblioteca, que es solo tuya: cada
-          persona ve únicamente sus propios textos. Desde ahí abres el texto original, su reporte y MejoraLab.
-        </p>
+        <h2>Después del análisis</h2>
 
         <p>
-          <strong>Mejora.</strong> Cuando un análisis encuentra algo que se puede reforzar (una explicación{" "}
-          {ETIQUETAS_VEREDICTO.FacilDeVariar} o un pasaje que {ETIQUETAS_MECANISMO.AntiRacional.toLowerCase()}
-          ), Biblioteca muestra un botón &ldquo;X Mejoras&rdquo; junto a ese análisis, disponible solo para
-          quien lo subió. Ahí editas el fragmento real de tu texto y el agente lo pone a prueba con el mismo
-          mecanismo del Test. El agente nunca escribe por ti ni propone redacciones: evalúa lo que tú
-          escribes, te dice qué sigue flojo y hacia dónde apuntar el siguiente intento. Cada explicación
-          admite hasta 5 intentos y cada pasaje hasta 3, dentro de un cupo semanal de textos. Puedes aplicar
-          cualquier intento, llegue o no a {ETIQUETAS_VEREDICTO.DificilDeVariar}, y el registro guarda
-          siempre el resultado real de esa prueba, nunca uno supuesto.
+          <strong>Biblioteca.</strong> Cada análisis queda guardado en tu Biblioteca, que es solo tuya: cada persona ve
+          únicamente sus propios textos, del más reciente al más antiguo. En cada fila ves cuántos problemas encontró el
+          agente y, si ya trabajaste el texto, en qué versión vas y cuántos puntos de mejora resolviste. Los botones son:
         </p>
+        <ul>
+          <li>
+            <strong>Original:</strong> el texto tal como lo subiste la primera vez, antes de cualquier cambio.
+          </li>
+          <li>
+            <strong>Datos básicos:</strong> para corregir el título, el autor, el medio o la fecha. No cambia el texto.
+          </li>
+          <li>
+            <strong>Reporte inicial:</strong> el reporte del análisis completo.
+          </li>
+          <li>
+            <strong>MejoraLab:</strong> el taller donde corriges tu texto con los puntos de mejora a la vista.
+          </li>
+        </ul>
 
         <p>
-          <strong>Texto con tus cambios.</strong> Los cambios que aplicas se colocan de forma mecánica sobre tu texto
-          original: tu redacción reemplaza el fragmento exacto que trabajaste y todo lo demás queda igual.
-          El agente no reescribe nada. Debajo del texto, la lista &ldquo;Cambios aplicados&rdquo; muestra el
-          antes, el después y el resultado real de cada cambio, para que quede claro qué quedó{" "}
-          {ETIQUETAS_VEREDICTO.DificilDeVariar} y qué no.
+          <strong>MejoraLab.</strong> Es una mesa de trabajo de dos columnas. A la derecha está tu texto, que corriges
+          ahí mismo como en cualquier editor; todo se guarda solo mientras escribes. A la izquierda, a la altura de cada
+          frase marcada en color, está la tarjeta de ese punto de mejora: qué falla y una sugerencia del tipo de cambio
+          que lo resolvería. El agente nunca cambia tu texto ni escribe por ti: tú haces los cambios y el agente los
+          evalúa.
+        </p>
+        <ul>
+          <li>
+            <strong>Evaluar el cambio:</strong> cuando cambias algo en el párrafo de una tarjeta o en los de al lado,
+            aparece este botón en ella. Evalúa solo esa tarjeta: si quedó resuelta, te dice por qué; si no, te dice qué
+            falta y te da un ejemplo.
+          </li>
+          <li>
+            <strong>Revisar mis cambios:</strong> evalúa de una vez todas las tarjetas donde cambiaste algo y guarda tu
+            texto como una versión nueva en la Biblioteca.
+          </li>
+          <li>
+            <strong>Probar mi arreglo:</strong> en las explicaciones y los pasajes, pone a prueba cómo lo dirías con el
+            mismo mecanismo del Test, antes de pasarlo a tu texto. Cada explicación admite hasta 5 intentos y cada
+            pasaje hasta 3.
+          </li>
+          <li>
+            <strong>Revisión completa:</strong> analiza tu texto desde cero como una versión nueva. Puede traer
+            observaciones nuevas, así que conviene usarla solo cuando quieras una segunda mirada completa.
+          </li>
+        </ul>
+        <p>
+          La lista de puntos de mejora es la del primer análisis y no crece: cada revisión solo mira si los resolviste,
+          así que la lista solo puede achicarse. Lo que queda resuelto sigue resuelto aunque sigas corrigiendo otras
+          partes; si no estás de acuerdo con un «Resuelto», puedes pedir que se evalúe de nuevo. MejoraLab tiene un cupo
+          semanal de textos.
         </p>
 
         <h2 id="glosario">Glosario: las palabras que vas a ver</h2>

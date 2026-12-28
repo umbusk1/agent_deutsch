@@ -215,7 +215,10 @@ export default function Home() {
   const [preguntaElegida, setPreguntaElegida] = useState<number | "propia" | null>(null);
   const [preguntaPropia, setPreguntaPropia] = useState("");
 
-  const modo = useSyncExternalStore<Modo>(suscribirModo, leerModo, () => "guiado");
+  const modoElegido = useSyncExternalStore<Modo>(suscribirModo, leerModo, () => "guiado");
+  // El selector Guiado / Experto es solo para el admin (dic 2026, pedido de Moisés); los demás usan siempre el modo
+  // guiado, aunque en este navegador haya quedado guardado otro.
+  const modo: Modo = quota?.isAdmin ? modoElegido : "guiado";
   // Qué etapa falló por última vez, para ofrecer reintentar solo esa (lo ya hecho se conserva).
   const [faseFallida, setFaseFallida] = useState<Fase | null>(null);
   // Resultados ya recibidos de las llamadas que corren en paralelo (Test y Consecuencia): si una falla y la otra
@@ -1202,7 +1205,7 @@ export default function Home() {
 
     return (
       <div className="container">
-        {interruptorModo}
+        {quota?.isAdmin && interruptorModo}
         <div className="card">
           <h2 style={{ marginTop: 0 }}>{metaTitulo.trim() || "Análisis en curso"}</h2>
           <p className="loading" style={{ marginBottom: "0.25rem" }}>
@@ -1254,7 +1257,7 @@ export default function Home() {
 
   return (
     <div className="container">
-      {(step === 0 || (step < 5 && step === furthestStep && !loading)) && interruptorModo}
+      {quota?.isAdmin && (step === 0 || (step < 5 && step === furthestStep && !loading)) && interruptorModo}
       {avisoReintento || (error && <div className="error-banner">{error}</div>)}
 
       {step === 0 && (

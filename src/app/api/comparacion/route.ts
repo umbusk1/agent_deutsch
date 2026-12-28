@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { callTool } from "@/lib/anthropic";
 import { comparacionPrompt } from "@/lib/prompts";
 import { obtenerAnalisis } from "@/lib/analisis";
-import { guardarComparacion, listarComparaciones } from "@/lib/comparaciones";
+import { eliminarTodasLasComparaciones, guardarComparacion, listarComparaciones } from "@/lib/comparaciones";
 import { findUser, puedeVer, usuarioDelPedido } from "@/lib/users";
 import { currentWeekId, incrementUsage, peekUsage, COMPARACION_LIMIT_SEMANAL } from "@/lib/usage";
 
@@ -94,6 +94,25 @@ export async function POST(request: Request) {
     console.error(error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Error desconocido al comparar." },
+      { status: 500 }
+    );
+  }
+}
+
+/** Borra todas las comparaciones guardadas. Solo un admin. No toca análisis ni versiones, y no se puede deshacer. */
+export async function DELETE(request: Request) {
+  try {
+    const user = usuarioDelPedido(request);
+    if (!user) return NextResponse.json({ error: "No se pudo identificar al usuario." }, { status: 401 });
+    if (user.role !== "admin") {
+      return NextResponse.json({ error: "Solo un admin puede borrar las comparaciones." }, { status: 403 });
+    }
+    const borradas = await eliminarTodasLasComparaciones();
+    return NextResponse.json({ borradas });
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error desconocido al borrar las comparaciones." },
       { status: 500 }
     );
   }

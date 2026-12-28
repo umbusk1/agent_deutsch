@@ -50,6 +50,11 @@ export default function Biblioteca() {
   const [deletingAnalisisId, setDeletingAnalisisId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Comparaciones viejas (dic 2026): la función se quitó; el admin ve cuántas quedan guardadas y puede borrarlas.
+  const [comparacionesViejas, setComparacionesViejas] = useState<{ total: number; autores: string[] } | null>(null);
+  const [borrandoComparaciones, setBorrandoComparaciones] = useState(false);
+  const [avisoComparaciones, setAvisoComparaciones] = useState<string | null>(null);
+
   // Sesiones por usuario (dic 2026): cada persona ve lo suyo; un admin puede ver lo de todos con un botón.
   const [verTodos, setVerTodos] = useState(false);
 
@@ -117,6 +122,42 @@ export default function Biblioteca() {
       else next.add(key);
       return next;
     });
+  }
+
+  // Solo para el admin: cuántas comparaciones quedan guardadas y de quién son.
+  useEffect(() => {
+    if (!identidad?.isAdmin) return;
+    fetch("/api/comparacion?todos=1")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!Array.isArray(data.comparaciones)) return;
+        const lista = data.comparaciones as { creadoPor: string }[];
+        setComparacionesViejas({ total: lista.length, autores: [...new Set(lista.map((c) => c.creadoPor))] });
+      })
+      .catch(() => {});
+  }, [identidad?.isAdmin]);
+
+  async function borrarComparacionesViejas() {
+    if (!comparacionesViejas) return;
+    if (
+      !window.confirm(
+        `¿Borrar las ${comparacionesViejas.total} comparaciones guardadas? Solo se borran las comparaciones, no los análisis ni sus versiones. No se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    setBorrandoComparaciones(true);
+    try {
+      const res = await fetch("/api/comparacion", { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "No se pudieron borrar las comparaciones.");
+      setAvisoComparaciones(`Listo: borré ${data.borradas} ${data.borradas === 1 ? "comparación" : "comparaciones"}.`);
+      setComparacionesViejas({ total: 0, autores: [] });
+    } catch (e) {
+      setAvisoComparaciones(e instanceof Error ? e.message : "No se pudieron borrar las comparaciones.");
+    } finally {
+      setBorrandoComparaciones(false);
+    }
   }
 
   async function confirmarEliminarAnalisis(id: string) {
@@ -220,6 +261,19 @@ export default function Biblioteca() {
       </div>
 
 
+      {identidad?.isAdmin && comparacionesViejas && comparacionesViejas.total > 0 && (
+        <div className="card">
+          <p style={{ marginTop: 0 }}>
+            Quedan guardadas {comparacionesViejas.total}{" "}
+            {comparacionesViejas.total === 1 ? "comparación" : "comparaciones"} de cuando la app las tenía (hechas por:{" "}
+            {comparacionesViejas.autores.join(", ")}). Ya no se pueden abrir desde la app.
+          </p>
+          <button onClick={borrarComparacionesViejas} disabled={borrandoComparaciones}>
+            {borrandoComparaciones ? "Borrando..." : "Borrar las comparaciones guardadas"}
+          </button>
+        </div>
+      )}
+      {avisoComparaciones && <p className="warning-note">{avisoComparaciones}</p>}
       {error && <div className="error-banner">{error}</div>}
       {deleteError && <div className="error-banner">{deleteError}</div>}
 
