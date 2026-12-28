@@ -8,7 +8,7 @@
  * consola de Anthropic; esta sirve para comparar análisis entre sí y tener un orden de magnitud.
  */
 
-/** Precios de lista de Claude Sonnet 5, en dólares por millón de tokens (diciembre 2026). */
+/** Precios de lista de Claude Sonnet 5.6 (los mismos que Sonnet 5), en dólares por millón de tokens (diciembre 2026). */
 export const PRECIOS_USD_POR_MILLON = {
   entrada: 2,
   salida: 10,
