@@ -2,26 +2,37 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import type { AnalisisGuardado } from "@/lib/analisis";
 import { ordenarParrafos } from "@/lib/puntosFlojos";
 
+type Original = {
+  id: string;
+  texto: string;
+  metaTitulo?: string;
+  metaAutor?: string;
+  metaMedio?: string;
+  metaFecha?: string;
+  esSeguimiento: boolean;
+  versionNumero: number;
+  faltaLaPrimera: boolean;
+};
+
 /**
- * El texto tal como se guardó en esta versión, solo para leerlo (dic 2026, pedido de Moisés: botón «Original» en la
- * Biblioteca). En una versión 2 o posterior, un enlace lleva al texto de la versión 1, el que se analizó primero.
+ * El texto original, solo para leerlo (dic 2026, pedido de Moisés): el primer texto que subió el usuario, desde
+ * cualquier versión de la Biblioteca. Si la versión 1 ya no está guardada, muestra la más antigua que queda y lo dice.
  */
 export default function TextoOriginalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [registro, setRegistro] = useState<AnalisisGuardado | null>(null);
+  const [original, setOriginal] = useState<Original | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch(`/api/analisis/${id}`)
+    fetch(`/api/analisis/${id}/original`)
       .then((res) => res.json())
       .then((data) => {
         if (data.error) setError(data.error);
-        else setRegistro(data as AnalisisGuardado);
+        else setOriginal(data as Original);
       })
-      .catch(() => setError("No se pudo abrir el texto."));
+      .catch(() => setError("No se pudo abrir el texto original."));
   }, [id]);
 
   if (error) {
@@ -34,28 +45,33 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
       </div>
     );
   }
-  if (!registro) {
+  if (!original) {
     return (
       <div className="container">
-        <p className="loading">Abriendo el texto...</p>
+        <p className="loading">Abriendo el texto original...</p>
       </div>
     );
   }
 
   // Una versión de seguimiento ya trae los párrafos como los dejó el autor; las demás se ordenan igual que en MejoraLab.
-  const texto = registro.seguimiento ? registro.texto ?? "" : ordenarParrafos(registro.texto ?? "").texto;
+  const texto = original.esSeguimiento ? original.texto : ordenarParrafos(original.texto).texto;
   const parrafos = texto.split(/\n[ \t]*\n+/).map((p) => p.trim()).filter(Boolean);
-  const autorYMedio = [registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ");
-  const numero = registro.versionNumero ?? 1;
-  const raizId = registro.versionRaizId;
+  const autorYMedio = [original.metaAutor, original.metaMedio, original.metaFecha].filter(Boolean).join(" · ");
 
   return (
     <div className="container">
-      <p className="loading" style={{ marginBottom: "0.5rem" }}>
-        {numero > 1 ? `Texto de la versión ${numero}` : "Texto original, tal como se analizó"}
-      </p>
+      {original.faltaLaPrimera ? (
+        <p className="warning-note">
+          La versión 1 de este texto ya no está guardada (quizá se eliminó). Te muestro la versión más antigua que
+          queda: la versión {original.versionNumero}.
+        </p>
+      ) : (
+        <p className="loading" style={{ marginBottom: "0.5rem" }}>
+          Texto original, tal como se analizó la primera vez.
+        </p>
+      )}
       <div className="card">
-        <h1 style={{ marginBottom: "0.25rem" }}>{registro.metaTitulo || "(sin título)"}</h1>
+        <h1 style={{ marginBottom: "0.25rem" }}>{original.metaTitulo || "(sin título)"}</h1>
         {autorYMedio && <p className="quote">{autorYMedio}</p>}
         {parrafos.length === 0 ? (
           <p className="loading">Este análisis no guardó el texto.</p>
@@ -71,11 +87,6 @@ export default function TextoOriginalPage({ params }: { params: Promise<{ id: st
         <Link href="/biblioteca">
           <button>Volver a la Biblioteca</button>
         </Link>
-        {numero > 1 && raizId && raizId !== registro.id && (
-          <Link href={`/analisis/${raizId}/original`}>
-            <button>Ver el texto de la versión 1</button>
-          </Link>
-        )}
       </div>
     </div>
   );

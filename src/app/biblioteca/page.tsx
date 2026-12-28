@@ -447,7 +447,7 @@ export default function Biblioteca() {
                     {/* Debajo, todos los botones en una misma línea, también el de eliminar. */}
                     <div className="biblioteca-fila-botones">
                       {/* Orden pedido por Moisés (dic 2026): Original, Datos básicos, Reporte inicial, MejoraLab, Eliminar. */}
-                      <Link href={`/analisis/${item.id}/original`} title="Leer el texto de esta versión">
+                      <Link href={`/analisis/${item.id}/original`} title="Leer el primer texto que se analizó">
                         <button>Original</button>
                       </Link>
                       {puedeEditar(item) && (
