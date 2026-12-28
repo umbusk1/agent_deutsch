@@ -148,10 +148,8 @@ export default function AcercaDe() {
         </p>
 
         <p>
-          <strong>Biblioteca y Comparación.</strong> Todos los análisis quedan guardados en una biblioteca
-          compartida entre los usuarios de la aplicación. Desde ahí puedes elegir dos análisis y
-          compararlos: el agente evalúa cuál de los dos textos argumenta con más rigor, sin declarar nunca
-          cuál tiene razón sobre el fondo del asunto.
+          <strong>Biblioteca.</strong> Cada análisis queda guardado en tu Biblioteca, que es solo tuya: cada
+          persona ve únicamente sus propios textos. Desde ahí abres el texto original, su reporte y MejoraLab.
         </p>
 
         <p>

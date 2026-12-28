@@ -577,8 +577,8 @@ button:disabled {
   flex-wrap: nowrap;
   align-items: center;
   gap: 0.5rem;
-  /* Alineados con el título: debajo de la casilla y del círculo con las iniciales. */
-  padding-left: calc(13px + 2rem + 1.5rem);
+  /* Alineados con el título: debajo del círculo con las iniciales. */
+  padding-left: calc(2rem + 0.75rem);
   overflow-x: auto;
 }
 .biblioteca-fila-botones button {
