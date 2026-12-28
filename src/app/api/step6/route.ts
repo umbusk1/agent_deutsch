@@ -9,13 +9,36 @@ import type { Explicacion, Problema, Relacion } from "@/lib/types";
 // 2026-09-30). Bien por debajo de los 300s documentados en el plan Hobby con Fluid Compute.
 export const maxDuration = 120;
 
-type RelacionObligatoria = { tipo?: "compite_con" | "complementa"; justificacion?: string };
+type RelacionObligatoria = { tipo?: "compite_con" | "complementa"; justificacion?: string; contradiccion?: string };
 type RelacionAdicional = {
   explicacionAId: string;
   explicacionBId: string;
   tipo: "compite_con" | "complementa";
   justificacion: string;
+  contradiccion?: string;
 };
+
+// Dos explicaciones compiten solo si no pueden ser verdad a la vez (dic 2026, banco de pruebas: en el texto de los
+// celulares, el doble rasero y el giro prohibicionista salían "compitiendo" con el estudio del NBER, aunque las tres
+// pueden ser ciertas juntas). Si el modelo dice "compite_con" sin escribir la contradicción, se corrige en código.
+const SIN_CONTRADICCION =
+  "Las dos pueden ser verdad a la vez: aceptar una no obliga a que la otra sea falsa, así que se complementan.";
+function aplicarPruebaDeCompetencia(
+  a: string,
+  b: string,
+  tipo: "compite_con" | "complementa",
+  justificacion: string,
+  contradiccion: string | undefined
+): Relacion {
+  const c = contradiccion?.trim() ?? "";
+  if (tipo === "compite_con" && !c) {
+    console.error(`[step6] ${a} y ${b}: "compite_con" sin contradicción escrita — se cambia a "complementa".`);
+    return { explicacionAId: a, explicacionBId: b, tipo: "complementa", justificacion: SIN_CONTRADICCION };
+  }
+  return tipo === "compite_con"
+    ? { explicacionAId: a, explicacionBId: b, tipo, justificacion, contradiccion: c }
+    : { explicacionAId: a, explicacionBId: b, tipo, justificacion };
+}
 
 // Streaming (Server-Sent Events) en vez de una sola respuesta al final — mismo riesgo de conexión inactiva ya
 // confirmado en step2 con un artículo largo real; el esquema de esta ruta además crece combinatorio con pares
@@ -49,23 +72,13 @@ export async function POST(request: Request) {
       // inventamos una relación: el par se pierde de forma visible (ausente) en vez de aparecer con datos falsos.
       const entrada = result[claveRelacionMismoProblema(a.id, b.id)] as RelacionObligatoria | undefined;
       if (entrada?.tipo && entrada.justificacion?.trim()) {
-        relaciones.push({
-          explicacionAId: a.id,
-          explicacionBId: b.id,
-          tipo: entrada.tipo,
-          justificacion: entrada.justificacion.trim(),
-        });
+        relaciones.push(aplicarPruebaDeCompetencia(a.id, b.id, entrada.tipo, entrada.justificacion.trim(), entrada.contradiccion));
       }
     }
 
     for (const r of asArray(result.relacionesAdicionales as RelacionAdicional[] | undefined)) {
       if (!r.explicacionAId?.trim() || !r.explicacionBId?.trim() || r.explicacionAId === r.explicacionBId) continue;
-      relaciones.push({
-        explicacionAId: r.explicacionAId,
-        explicacionBId: r.explicacionBId,
-        tipo: r.tipo,
-        justificacion: r.justificacion,
-      });
+      relaciones.push(aplicarPruebaDeCompetencia(r.explicacionAId, r.explicacionBId, r.tipo, r.justificacion, r.contradiccion));
     }
 
     enviar({ relaciones });

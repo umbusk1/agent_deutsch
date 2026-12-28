@@ -12,9 +12,13 @@ import type {
   MapaDependencias,
 } from "./types";
 import type { ConsumoAnalisis } from "./consumo";
+import type { Supervision } from "./supervisor";
 import { findUser } from "./users";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "./mejora";
 import { tieneCambioAplicado } from "./textoV2";
+import { esMejorable } from "./mejora-limites";
+import type { DatosVersionSeguimiento, Seguimiento } from "./seguimiento-tipos";
+import { obtenerSeguimientos } from "./seguimiento";
 
 let redis: Redis | null = null;
 
@@ -82,12 +86,19 @@ export type AnalisisGuardado = {
   /** Tokens y llamadas a Claude de cada paso corrido (2026-12, ver consumo.ts). Opcional: ausente en análisis
    * guardados antes de este campo. Lo suma el navegador, así que es una cifra informativa, no contable. */
   consumo?: ConsumoAnalisis;
+  /** Arreglos que el supervisor aplicó al reporte (2026-12, ver supervisor.ts). Solo lo ve un admin: la ruta
+   * GET /api/analisis/[id] lo quita para los demás. Ausente en análisis guardados antes de este campo. */
+  supervision?: Supervision;
   /** Versiones (2026-10): solo presentes en análisis creados con "Editar y volver a analizar". La raíz es el
    * análisis original (versión 1, que NO tiene estos campos); versionNumero cuenta cronológicamente dentro de
    * la lista de su texto. Ausentes en todo análisis anterior — nada se migra. */
   versionRaizId?: string;
   versionNumero?: number;
   versionAnteriorId?: string;
+  /** Solo en versiones creadas con «Revisar mis cambios» de MejoraLab (dic 2026): no son un análisis nuevo, sino
+   * el texto corregido con el estado de cada observación de la lista fija. Los datos del análisis (explicaciones,
+   * mapa...) son copia de la versión que sí se analizó completa, para que MejoraLab siga funcionando igual. */
+  seguimiento?: DatosVersionSeguimiento;
 };
 
 export type AnalisisResumen = {
@@ -117,6 +128,11 @@ export type AnalisisResumen = {
   editadoEn?: string;
   /** Solo para versiones 2 en adelante (ver AnalisisGuardado.versionNumero). */
   versionNumero?: number;
+  /** Solo en versiones de seguimiento: cuántas observaciones de la lista quedaron resueltas. */
+  seguimiento?: { resueltas: number; total: number };
+  /** Dónde está el reporte del análisis completo de esta fila («Reporte inicial»). En una versión de seguimiento es
+   * el de la versión que sí se analizó completa; en las demás, el propio. */
+  reporteId: string;
 };
 
 export function iniciales(nombreCompleto: string | undefined, fallback: string): string {
@@ -149,6 +165,7 @@ type GuardarAnalisisInput = {
   identificaciones?: IdentificacionExplicacion[];
   mapa?: MapaDependencias;
   consumo?: ConsumoAnalisis;
+  supervision?: Supervision;
   versionRaizId?: string;
   versionNumero?: number;
   versionAnteriorId?: string;
@@ -189,6 +206,7 @@ export async function guardarAnalisis(input: GuardarAnalisisInput): Promise<Anal
     ...(input.identificaciones !== undefined ? { identificaciones: input.identificaciones } : {}),
     ...(input.mapa !== undefined ? { mapa: input.mapa } : {}),
     ...(input.consumo !== undefined ? { consumo: input.consumo } : {}),
+    ...(input.supervision !== undefined ? { supervision: input.supervision } : {}),
     ...(input.versionRaizId !== undefined ? { versionRaizId: input.versionRaizId } : {}),
     ...(input.versionNumero !== undefined ? { versionNumero: input.versionNumero } : {}),
     ...(input.versionAnteriorId !== undefined ? { versionAnteriorId: input.versionAnteriorId } : {}),
@@ -208,18 +226,24 @@ export async function guardarAnalisis(input: GuardarAnalisisInput): Promise<Anal
 
 /** Lista para la Biblioteca: más reciente primero por fecha de PUBLICACIÓN (mismo criterio que el índice
  * de guardarAnalisis), sin los campos pesados (reporte/tripletas) que solo hacen falta al ver el detalle. */
-export async function listarAnalisis(): Promise<AnalisisResumen[]> {
+/** Los análisis de la Biblioteca. Con `usuario`, solo los de esa persona (sesiones por usuario, dic 2026). */
+export async function listarAnalisis(usuario?: string): Promise<AnalisisResumen[]> {
   const redis = getRedis();
   const ids = await redis.zrange<string[]>(INDEX_KEY, 0, -1, { rev: true });
   if (ids.length === 0) return [];
 
   const registros = await redis.mget<AnalisisGuardado[]>(...ids.map(analisisKey));
   const validos = registros.filter((r): r is AnalisisGuardado => r !== null);
+  // Lo revisado después de guardar cada versión de seguimiento (con «Evaluar el cambio»), para que la Biblioteca
+  // muestre cuántas están resueltas hoy y no solo al guardarse.
+  const porId = new Map(validos.map((r) => [r.id, r]));
+  const visibles = usuario === undefined ? validos : validos.filter((r) => r.usuario === usuario);
+  const revisados = await obtenerSeguimientos(visibles.filter((r) => r.seguimiento).map((r) => r.id));
 
   return Promise.all(
-    validos.map(async (r) => {
+    visibles.map(async (r) => {
       const fragilIds = (r.veredictos ?? [])
-        .filter((v) => v.veredicto === "FacilDeVariar")
+        .filter((v) => esMejorable(v.veredicto))
         .map((v) => v.explicacionId);
       // Mixto cuenta como mejorable igual que AntiRacional (ver el mismo filtro en mejora/route.ts) — el
       // nombre de la variable se quedó igual por historia, pero ya no es literalmente "los que cierran el
@@ -263,10 +287,58 @@ export async function listarAnalisis(): Promise<AnalisisResumen[]> {
         creadoEn: r.creadoEn,
         editadoPor: r.editadoPor,
         editadoEn: r.editadoEn,
+        reporteId: r.seguimiento?.baseId ?? r.id,
         ...(r.versionNumero !== undefined ? { versionNumero: r.versionNumero } : {}),
+        ...(r.seguimiento
+          ? {
+              seguimiento: {
+                resueltas: resueltasHoy(r, porId, revisados.get(r.id)),
+                total: r.seguimiento.observaciones.length,
+              },
+            }
+          : {}),
       };
     })
   );
+}
+
+/**
+ * Cuántas observaciones de una versión de seguimiento están resueltas hoy, con el mismo criterio que MejoraLab: lo que
+ * quedó resuelto al guardar la versión, lo que se resolvió después en esa versión, y lo resuelto en cualquier versión
+ * anterior del mismo texto (salvo que después se haya pedido evaluarlo de nuevo y ya no saliera resuelto).
+ */
+function resueltasHoy(
+  r: AnalisisGuardado,
+  porId: Map<string, AnalisisGuardado>,
+  revisado: Seguimiento | undefined
+): number {
+  const claves = new Set((r.seguimiento?.observaciones ?? []).map((o) => o.clave));
+  const resueltas = new Set<string>();
+  const forzadas = new Set<string>();
+  for (const [clave, res] of Object.entries(revisado?.resultados ?? {})) {
+    if (!claves.has(clave)) continue;
+    if (res.estado === "resuelto") resueltas.add(clave);
+    else if (res.forzado) forzadas.add(clave);
+  }
+  let actual: AnalisisGuardado | undefined = r;
+  const vistos = new Set<string>();
+  while (actual && !vistos.has(actual.id) && vistos.size < 100) {
+    vistos.add(actual.id);
+    for (const o of actual.seguimiento?.observaciones ?? []) {
+      if (o.estado === "resuelto" && claves.has(o.clave) && !forzadas.has(o.clave)) resueltas.add(o.clave);
+    }
+    actual = actual.versionAnteriorId ? porId.get(actual.versionAnteriorId) : undefined;
+  }
+  return resueltas.size;
+}
+
+/** Guarda una versión de seguimiento ya armada (ver la ruta de seguimiento de MejoraLab) y la pone en el índice
+ * de la Biblioteca, con el mismo criterio de orden que guardarAnalisis. */
+export async function guardarVersionSeguimiento(registro: AnalisisGuardado): Promise<void> {
+  await getRedis().set(analisisKey(registro.id), registro);
+  const fechaPublicacion = Date.parse(registro.metaFecha);
+  const score = Number.isNaN(fechaPublicacion) ? Date.parse(registro.creadoEn) : fechaPublicacion;
+  await getRedis().zadd(INDEX_KEY, { score, member: registro.id });
 }
 
 export async function obtenerAnalisis(id: string): Promise<AnalisisGuardado | null> {

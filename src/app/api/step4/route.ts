@@ -1,10 +1,12 @@
 import { callTool } from "@/lib/anthropic";
+import { describirEslabonDebil, pasoDebilDeApoyos } from "@/lib/mapa";
 import { step4Prompt } from "@/lib/prompts";
 import { asArray } from "@/lib/safe-array";
 import { crearRespuestaSse } from "@/lib/sse-stream";
 import type {
   Explicacion,
   IdentificacionExplicacion,
+  MapaDependencias,
   Problema,
   ResultadoVariante,
   VarianteAceptada,
@@ -58,7 +60,7 @@ function formaInvalidaDe(result: ResultadoVeredictoBruto): string | null {
 // crearRespuestaSse rompe callApiStream del cliente con un error engañoso).
 export async function POST(request: Request) {
   return crearRespuestaSse(request, "step4", async (enviar) => {
-    const { texto, explicaciones, problemas, variantesAceptadas, identificaciones } = (await request.json()) as {
+    const { texto, explicaciones, problemas, variantesAceptadas, identificaciones, mapa } = (await request.json()) as {
       texto: string;
       explicaciones: Explicacion[];
       problemas: Problema[];
@@ -66,6 +68,8 @@ export async function POST(request: Request) {
       /** Cómo se desarmó cada explicación en el paso de variantes (lo que explica, piezas, ilustraciones). Opcional
        * para no romper una pestaña abierta con una versión anterior de la página. */
       identificaciones?: IdentificacionExplicacion[];
+      /** Mapa de dependencias del texto. Opcional: sin él, el veredicto sale solo de las variantes, como antes. */
+      mapa?: MapaDependencias;
     };
     if (!texto) {
       enviar({ error: "Falta el texto original." });
@@ -131,6 +135,25 @@ export async function POST(request: Request) {
           console.error(
             `[step4] veredicto del modelo ("${result.veredicto}") distinto del calculado por piezas ("${veredicto}") — explicación ${explicacion.id}. Se usa el calculado.`
           );
+        }
+
+        // Una explicación no puede salir Firme si el mapa marca un paso débil (salto, paso sin razón, paso que se
+        // apoya solo en datos o flecha floja) entre las afirmaciones en que ella misma se apoya: ese paso es fácil
+        // de variar o es un hueco, aunque las piezas resistan a las rivales. Dic 2026, banco de pruebas: la
+        // explicación de 2008 en el texto del salario mínimo salió Firme aunque el mapa marcaba 10→11 sin razón.
+        // Se baja a Mixta (Parcialmente firme) y se deja escrito qué paso lo impide.
+        const debil = veredicto === "DificilDeVariar" && mapa ? pasoDebilDeApoyos(mapa, explicacion.apoyos) : null;
+        if (debil && mapa) {
+          const paso = describirEslabonDebil(mapa, debil);
+          console.error(`[step4] explicación ${explicacion.id}: Firme limitado a Parcialmente firme por el mapa (${paso}).`);
+          return {
+            explicacionId: explicacion.id,
+            resultadosVariantes,
+            veredicto: "Mixta",
+            justificacion: `${justificacion.trim()} Aun así, no queda firme del todo, porque el mapa marca como débil ${paso}`,
+            resisteConocimientoNuevo: result.resisteConocimientoNuevo ?? null,
+            limitadoPorMapa: paso,
+          };
         }
 
         return {

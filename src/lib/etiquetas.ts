@@ -61,6 +61,8 @@ export const ETIQUETAS_DESCARTADA: Record<Descartada["tipo"], string> = {
   descripcion: "Descripción",
   juicio_normativo: "Juicio de valor",
   distincion_conceptual: "Definición o distinción",
+  de_un_tercero: "Explicación de otra persona",
+  detalle_suelto: "Se apoya solo en un detalle suelto",
 };
 
 export const ETIQUETAS_ALCANCE: Record<Alcance["tipo"], string> = {

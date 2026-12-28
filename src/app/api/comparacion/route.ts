@@ -2,15 +2,19 @@ import { NextResponse } from "next/server";
 import { callTool } from "@/lib/anthropic";
 import { comparacionPrompt } from "@/lib/prompts";
 import { obtenerAnalisis } from "@/lib/analisis";
-import { guardarComparacion, listarComparaciones } from "@/lib/comparaciones";
-import { findUser } from "@/lib/users";
+import { eliminarTodasLasComparaciones, guardarComparacion, listarComparaciones } from "@/lib/comparaciones";
+import { findUser, puedeVer, usuarioDelPedido } from "@/lib/users";
 import { currentWeekId, incrementUsage, peekUsage, COMPARACION_LIMIT_SEMANAL } from "@/lib/usage";
 
 export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const comparaciones = await listarComparaciones();
+    // Cada persona ve solo sus comparaciones. Un admin ve las suyas o, con ?todos=1, las de todos.
+    const user = usuarioDelPedido(request);
+    if (!user) return NextResponse.json({ error: "No se pudo identificar al usuario." }, { status: 401 });
+    const todos = user.role === "admin" && new URL(request.url).searchParams.get("todos") === "1";
+    const comparaciones = await listarComparaciones(todos ? undefined : user.username);
     return NextResponse.json({ comparaciones });
   } catch (error) {
     console.error(error);
@@ -58,6 +62,9 @@ export async function POST(request: Request) {
     if (!analisisA || !analisisB) {
       return NextResponse.json({ error: "Alguno de los análisis a comparar no existe." }, { status: 404 });
     }
+    if (!puedeVer(user, analisisA.usuario) || !puedeVer(user, analisisB.usuario)) {
+      return NextResponse.json({ error: "Solo puedes comparar tus propios análisis." }, { status: 403 });
+    }
 
     const prompt = comparacionPrompt(analisisA, analisisB);
     const result = await callTool<{
@@ -87,6 +94,25 @@ export async function POST(request: Request) {
     console.error(error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Error desconocido al comparar." },
+      { status: 500 }
+    );
+  }
+}
+
+/** Borra todas las comparaciones guardadas. Solo un admin. No toca análisis ni versiones, y no se puede deshacer. */
+export async function DELETE(request: Request) {
+  try {
+    const user = usuarioDelPedido(request);
+    if (!user) return NextResponse.json({ error: "No se pudo identificar al usuario." }, { status: 401 });
+    if (user.role !== "admin") {
+      return NextResponse.json({ error: "Solo un admin puede borrar las comparaciones." }, { status: 403 });
+    }
+    const borradas = await eliminarTodasLasComparaciones();
+    return NextResponse.json({ borradas });
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error desconocido al borrar las comparaciones." },
       { status: 500 }
     );
   }

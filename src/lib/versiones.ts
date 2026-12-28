@@ -88,3 +88,19 @@ export async function resolverVersionNueva(
   }
   return { ok: true, anterior, raizId, numero: versiones.length + 1 };
 }
+
+// Texto original pegado a mano (dic 2026, pedido de Moisés): cuando la versión 1 de un texto ya no está guardada,
+// el autor puede pegar el original desde la página «Original». Clave nueva y aditiva, una por texto (su raíz).
+function originalPegadoKey(raizId: string): string {
+  return `agente-deutsch:versiones:original-pegado:${raizId}`;
+}
+
+export type OriginalPegado = { texto: string; guardadoEn: string; guardadoPor: string };
+
+export async function obtenerOriginalPegado(raizId: string): Promise<OriginalPegado | null> {
+  return getRedis().get<OriginalPegado>(originalPegadoKey(raizId));
+}
+
+export async function guardarOriginalPegado(raizId: string, original: OriginalPegado): Promise<void> {
+  await getRedis().set(originalPegadoKey(raizId), original);
+}

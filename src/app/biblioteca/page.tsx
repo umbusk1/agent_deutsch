@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { AnalisisResumen } from "@/lib/analisis";
-import type { ComparacionResumen } from "@/lib/comparaciones";
 
 type Identidad = { username: string; fullName?: string; isAdmin: boolean };
 
@@ -43,32 +41,30 @@ function agruparPorMes<T>(items: T[], getKey: (item: T) => string): Grupo<T>[] {
 }
 
 export default function Biblioteca() {
-  const router = useRouter();
-
-  const [tab, setTab] = useState<"analisis" | "comparaciones">("analisis");
-
   const [analisis, setAnalisis] = useState<AnalisisResumen[] | null>(null);
-  const [comparaciones, setComparaciones] = useState<ComparacionResumen[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [identidad, setIdentidad] = useState<Identidad | null>(null);
   const [cupoAnalisis, setCupoAnalisis] = useState<Quota | null>(null);
-  const [cupoComparaciones, setCupoComparaciones] = useState<Quota | null>(null);
 
   const [expandedMonths, setExpandedMonths] = useState<Set<string> | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [deletingAnalisisId, setDeletingAnalisisId] = useState<string | null>(null);
-  const [deletingComparacionId, setDeletingComparacionId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [comparing, setComparing] = useState(false);
-  const [compareError, setCompareError] = useState<string | null>(null);
+
+  // Comparaciones viejas (dic 2026): la función se quitó; el admin ve cuántas quedan guardadas y puede borrarlas.
+  const [comparacionesViejas, setComparacionesViejas] = useState<{ total: number; autores: string[] } | null>(null);
+  const [borrandoComparaciones, setBorrandoComparaciones] = useState(false);
+  const [avisoComparaciones, setAvisoComparaciones] = useState<string | null>(null);
+
+  // Sesiones por usuario (dic 2026): cada persona ve lo suyo; un admin puede ver lo de todos con un botón.
+  const [verTodos, setVerTodos] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({ metaFecha: "", metaAutor: "", metaMedio: "", metaTitulo: "" });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
-  function cargarAnalisis() {
-    return fetch("/api/analisis")
+  function cargarAnalisis(todos = verTodos) {
+    return fetch(todos ? "/api/analisis?todos=1" : "/api/analisis")
       .then((res) => res.json())
       .then((data) => {
         if (data.error) setError(data.error);
@@ -77,19 +73,17 @@ export default function Biblioteca() {
       .catch(() => setError("No se pudo cargar la biblioteca."));
   }
 
-  function cargarComparaciones() {
-    return fetch("/api/comparacion")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.error) setError(data.error);
-        else setComparaciones(data.comparaciones);
-      })
-      .catch(() => setError("No se pudo cargar las comparaciones."));
+
+  function alternarVerTodos() {
+    const nuevo = !verTodos;
+    setVerTodos(nuevo);
+    setAnalisis(null);
+    cargarAnalisis(nuevo);
   }
 
+  // Solo al abrir la página; después, «Ver los de todos» vuelve a cargar las listas.
   useEffect(() => {
-    cargarAnalisis();
-    cargarComparaciones();
+    cargarAnalisis(false);
 
     fetch("/api/usage")
       .then((res) => res.json())
@@ -101,23 +95,22 @@ export default function Biblioteca() {
       })
       .catch(() => {});
 
-    fetch("/api/usage?tipo=comparacion")
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data.error) setCupoComparaciones(data);
-      })
-      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // De más a menos reciente según cuándo se analizó (dic 2026, pedido de Moisés). Antes se ordenaba por la fecha de
+  // publicación, que es un campo escrito a mano y a veces no se reconoce como fecha: eso desordenaba la lista.
   const gruposAnalisis = useMemo(
-    () => (analisis ? agruparPorMes(analisis, (item) => monthKeyDe(item.metaFecha, item.creadoEn)) : []),
+    () =>
+      analisis
+        ? agruparPorMes(
+            [...analisis].sort((x, y) => Date.parse(y.creadoEn) - Date.parse(x.creadoEn)),
+            (item) => monthKeyDe(undefined, item.creadoEn)
+          )
+        : [],
     [analisis]
   );
-  const gruposComparaciones = useMemo(
-    () => (comparaciones ? agruparPorMes(comparaciones, (item) => monthKeyDe(undefined, item.creadoEn)) : []),
-    [comparaciones]
-  );
-  const grupos = tab === "analisis" ? gruposAnalisis : gruposComparaciones;
+  const grupos = gruposAnalisis;
 
   function toggleMonth(key: string) {
     setExpandedMonths((prev) => {
@@ -131,16 +124,40 @@ export default function Biblioteca() {
     });
   }
 
-  function toggleSelect(id: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else if (next.size < 2) {
-        next.add(id);
-      }
-      return next;
-    });
+  // Solo para el admin: cuántas comparaciones quedan guardadas y de quién son.
+  useEffect(() => {
+    if (!identidad?.isAdmin) return;
+    fetch("/api/comparacion?todos=1")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!Array.isArray(data.comparaciones)) return;
+        const lista = data.comparaciones as { creadoPor: string }[];
+        setComparacionesViejas({ total: lista.length, autores: [...new Set(lista.map((c) => c.creadoPor))] });
+      })
+      .catch(() => {});
+  }, [identidad?.isAdmin]);
+
+  async function borrarComparacionesViejas() {
+    if (!comparacionesViejas) return;
+    if (
+      !window.confirm(
+        `¿Borrar las ${comparacionesViejas.total} comparaciones guardadas? Solo se borran las comparaciones, no los análisis ni sus versiones. No se puede deshacer.`
+      )
+    ) {
+      return;
+    }
+    setBorrandoComparaciones(true);
+    try {
+      const res = await fetch("/api/comparacion", { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "No se pudieron borrar las comparaciones.");
+      setAvisoComparaciones(`Listo: borré ${data.borradas} ${data.borradas === 1 ? "comparación" : "comparaciones"}.`);
+      setComparacionesViejas({ total: 0, autores: [] });
+    } catch (e) {
+      setAvisoComparaciones(e instanceof Error ? e.message : "No se pudieron borrar las comparaciones.");
+    } finally {
+      setBorrandoComparaciones(false);
+    }
   }
 
   async function confirmarEliminarAnalisis(id: string) {
@@ -150,11 +167,6 @@ export default function Biblioteca() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Error inesperado.");
       setAnalisis((prev) => (prev ? prev.filter((a) => a.id !== id) : prev));
-      setSelected((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
     } catch (e) {
       setDeleteError(e instanceof Error ? e.message : "No se pudo eliminar el análisis.");
     } finally {
@@ -162,19 +174,6 @@ export default function Biblioteca() {
     }
   }
 
-  async function confirmarEliminarComparacion(id: string) {
-    setDeleteError(null);
-    try {
-      const res = await fetch(`/api/comparacion/${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Error inesperado.");
-      setComparaciones((prev) => (prev ? prev.filter((c) => c.id !== id) : prev));
-    } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : "No se pudo eliminar la comparación.");
-    } finally {
-      setDeletingComparacionId(null);
-    }
-  }
 
   function puedeEditar(item: AnalisisResumen): boolean {
     return Boolean(identidad && (identidad.username === item.usuario || identidad.isAdmin));
@@ -224,31 +223,11 @@ export default function Biblioteca() {
     }
   }
 
-  async function compararSeleccionados() {
-    const [analisisAId, analisisBId] = [...selected];
-    setComparing(true);
-    setCompareError(null);
-    try {
-      const res = await fetch("/api/comparacion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ analisisAId, analisisBId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Error inesperado.");
-      router.push(`/comparacion/${data.id}`);
-    } catch (e) {
-      setCompareError(e instanceof Error ? e.message : "No se pudo comparar los análisis seleccionados.");
-      setComparing(false);
-    }
-  }
 
-  const comparacionAgotada =
-    cupoComparaciones && !cupoComparaciones.unlimited && (cupoComparaciones.remaining ?? 0) <= 0;
   const analisisAgotado = cupoAnalisis && !cupoAnalisis.unlimited && (cupoAnalisis.remaining ?? 0) <= 0;
 
-  const cargando = tab === "analisis" ? analisis === null : comparaciones === null;
-  const vacio = tab === "analisis" ? analisis?.length === 0 : comparaciones?.length === 0;
+  const cargando = analisis === null;
+  const vacio = analisis?.length === 0;
 
   return (
     <div className="container" style={{ paddingTop: "0.75rem" }}>
@@ -264,7 +243,7 @@ export default function Biblioteca() {
             <button className="primary">+ Nuevo análisis</button>
           </Link>
         )}
-        <span style={{ display: "flex", gap: "1rem" }}>
+        <span style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
           {cupoAnalisis && !cupoAnalisis.unlimited && (
             <span className="loading">
               {analisisAgotado
@@ -272,41 +251,36 @@ export default function Biblioteca() {
                 : `Te quedan ${cupoAnalisis.remaining} de ${cupoAnalisis.limit} análisis esta semana.`}
             </span>
           )}
-          {cupoComparaciones && (
-            <span className="loading">
-              {cupoComparaciones.unlimited
-                ? "Comparaciones ilimitadas (admin)"
-                : `Te quedan ${cupoComparaciones.remaining} de ${cupoComparaciones.limit} comparaciones esta semana.`}
-            </span>
+          {/* Sesiones por usuario: un admin puede ver también los análisis de los demás. */}
+          {identidad?.isAdmin && (
+            <button type="button" onClick={alternarVerTodos}>
+              {verTodos ? "Ver solo los míos" : "Ver los de todos"}
+            </button>
           )}
         </span>
       </div>
 
-      <div className="steps-indicator" style={{ marginBottom: "1.5rem" }}>
-        <button
-          type="button"
-          className={`step-dot ${tab === "analisis" ? "active" : "done"}`}
-          onClick={() => setTab("analisis")}
-        >
-          Análisis
-        </button>
-        <button
-          type="button"
-          className={`step-dot ${tab === "comparaciones" ? "active" : "done"}`}
-          onClick={() => setTab("comparaciones")}
-        >
-          Comparaciones
-        </button>
-      </div>
 
+      {identidad?.isAdmin && comparacionesViejas && comparacionesViejas.total > 0 && (
+        <div className="card">
+          <p style={{ marginTop: 0 }}>
+            Quedan guardadas {comparacionesViejas.total}{" "}
+            {comparacionesViejas.total === 1 ? "comparación" : "comparaciones"} de cuando la app las tenía (hechas por:{" "}
+            {comparacionesViejas.autores.join(", ")}). Ya no se pueden abrir desde la app.
+          </p>
+          <button onClick={borrarComparacionesViejas} disabled={borrandoComparaciones}>
+            {borrandoComparaciones ? "Borrando..." : "Borrar las comparaciones guardadas"}
+          </button>
+        </div>
+      )}
+      {avisoComparaciones && <p className="warning-note">{avisoComparaciones}</p>}
       {error && <div className="error-banner">{error}</div>}
       {deleteError && <div className="error-banner">{deleteError}</div>}
-      {compareError && <div className="error-banner">{compareError}</div>}
 
       {cargando && !error && <p className="loading">Cargando biblioteca...</p>}
       {!cargando && vacio && (
         <div className="card">
-          <p>{tab === "analisis" ? "Todavía no hay análisis guardados." : "Todavía no hay comparaciones guardadas."}</p>
+          <p>Todavía no hay análisis guardados.</p>
         </div>
       )}
 
@@ -323,7 +297,7 @@ export default function Biblioteca() {
               <span className="badge">{grupo.items.length}</span>
             </button>
 
-            {expandido && tab === "analisis" &&
+            {expandido &&
               (grupo.items as AnalisisResumen[]).map((item) =>
                 editingId === item.id ? (
                   <div key={item.id} className="item">
@@ -371,16 +345,27 @@ export default function Biblioteca() {
                   </div>
                 ) : (
                   <div key={item.id} className="item biblioteca-fila">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(item.id)}
-                      disabled={!selected.has(item.id) && selected.size >= 2}
-                      onChange={() => toggleSelect(item.id)}
-                      aria-label={`Seleccionar ${item.metaTitulo || "análisis"} para comparar`}
-                    />
                     <span className="avatar" title={item.usuario}>{item.iniciales}</span>
                     <div className="biblioteca-fila-info">
-                      <div>{item.metaTitulo || "(sin título)"}</div>
+                      {/* Título y, a su lado, las estadísticas del texto (dic 2026, pedido de Moisés). */}
+                      <div className="biblioteca-fila-titulo">
+                        <span>{item.metaTitulo || "(sin título)"}</span>
+                        <span className="badge">
+                          {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
+                          {item.problemasConExplicacion} con explicación
+                        </span>
+                        {item.versionNumero && (
+                          <span className="badge">
+                            Versión {item.versionNumero}
+                            {item.seguimiento ? " · seguimiento" : ""}
+                          </span>
+                        )}
+                        {item.seguimiento && (
+                          <span className="badge">
+                            {item.seguimiento.resueltas} de {item.seguimiento.total} resueltas
+                          </span>
+                        )}
+                      </div>
                       <div className="item-label" style={{ marginBottom: 0 }}>
                         <span>
                           {[item.metaAutor, item.metaMedio, item.metaFecha].filter(Boolean).join(" · ") || "Sin metadatos"}
@@ -392,91 +377,46 @@ export default function Biblioteca() {
                         </div>
                       )}
                     </div>
-                    <span className="badge">
-                      {item.totalProblemas} {item.totalProblemas === 1 ? "problema" : "problemas"},{" "}
-                      {item.problemasConExplicacion} con explicación
-                    </span>
-                    {item.versionNumero && <span className="badge">Versión {item.versionNumero}</span>}
-                    {item.hayAlgoMejorable && puedeMejorar(item) && (
-                      <Link
-                        href={`/analisis/${item.id}/mejora`}
-                        className="badge-link"
-                        title="Poner a prueba una reformulación de estas explicaciones o pasajes"
-                      >
-                        {item.totalMejorable} {item.totalMejorable === 1 ? "Mejora" : "Mejoras"}
+                    {/* Debajo, todos los botones en una misma línea, también el de eliminar. */}
+                    <div className="biblioteca-fila-botones">
+                      {/* Orden pedido por Moisés (dic 2026): Original, Datos básicos, Reporte inicial, MejoraLab, Eliminar. */}
+                      <Link href={`/analisis/${item.id}/original`} title="Leer el primer texto que se analizó">
+                        <button>Original</button>
                       </Link>
-                    )}
-                    <Link href={`/analisis/${item.id}`}>
-                      <button>Ver reporte</button>
-                    </Link>
-                    {item.versionNumero && (
-                      <Link href={`/analisis/${item.id}/version`}>
-                        <button>Ver cambios</button>
-                      </Link>
-                    )}
-                    {item.tieneTextoV2 && (
-                      <Link href={`/analisis/${item.id}/texto-v2`}>
-                        <button>Ver texto con cambios</button>
-                      </Link>
-                    )}
-                    {puedeEditar(item) && <button onClick={() => comenzarEdicion(item)}>Editar</button>}
-                    {identidad?.isAdmin &&
-                      (deletingAnalisisId === item.id ? (
-                        <span className="actions" style={{ margin: 0 }}>
-                          <button onClick={() => setDeletingAnalisisId(null)}>Cancelar</button>
-                          <button onClick={() => confirmarEliminarAnalisis(item.id)}>Confirmar</button>
-                        </span>
-                      ) : (
-                        <button onClick={() => setDeletingAnalisisId(item.id)} aria-label="Eliminar">
-                          🗑
+                      {puedeEditar(item) && (
+                        <button onClick={() => comenzarEdicion(item)} title="Cambiar el título, el autor, el medio o la fecha">
+                          Datos básicos
                         </button>
-                      ))}
+                      )}
+                      <Link href={`/analisis/${item.reporteId}`} title="El reporte del análisis completo">
+                        <button>Reporte inicial</button>
+                      </Link>
+                      {/* MejoraLab (Sprint 5): reúne Mejora, el texto con cambios y las versiones. */}
+                      {puedeMejorar(item) && (
+                        <Link href={`/analisis/${item.id}/mejoralab`} title="Corregir el texto con sus puntos de mejora a la vista">
+                          <button>MejoraLab</button>
+                        </Link>
+                      )}
+                      {identidad?.isAdmin &&
+                        (deletingAnalisisId === item.id ? (
+                          <>
+                            <button onClick={() => setDeletingAnalisisId(null)}>Cancelar</button>
+                            <button onClick={() => confirmarEliminarAnalisis(item.id)}>Confirmar</button>
+                          </>
+                        ) : (
+                          <button onClick={() => setDeletingAnalisisId(item.id)} aria-label="Eliminar" title="Eliminar">
+                            🗑
+                          </button>
+                        ))}
+                    </div>
                   </div>
                 )
               )}
 
-            {expandido && tab === "comparaciones" &&
-              (grupo.items as ComparacionResumen[]).map((item) => (
-                <div key={item.id} className="item biblioteca-fila">
-                  <span className="avatar" title={item.creadoPor}>{item.iniciales}</span>
-                  <div className="biblioteca-fila-info">
-                    <div>{item.tituloA} vs. {item.tituloB}</div>
-                    <div className="item-label" style={{ marginBottom: 0 }}>
-                      <span>{item.creadoPor} · {new Date(item.creadoEn).toLocaleString("es")}</span>
-                    </div>
-                  </div>
-                  <span className="badge">{item.mismoProblema ? "Mismo problema" : "Problemas distintos"}</span>
-                  <Link href={`/comparacion/${item.id}`}>
-                    <button>Ver comparación</button>
-                  </Link>
-                  {identidad?.isAdmin &&
-                    (deletingComparacionId === item.id ? (
-                      <span className="actions" style={{ margin: 0 }}>
-                        <button onClick={() => setDeletingComparacionId(null)}>Cancelar</button>
-                        <button onClick={() => confirmarEliminarComparacion(item.id)}>Confirmar</button>
-                      </span>
-                    ) : (
-                      <button onClick={() => setDeletingComparacionId(item.id)} aria-label="Eliminar">
-                        🗑
-                      </button>
-                    ))}
-                </div>
-              ))}
           </div>
         );
       })}
 
-      {tab === "analisis" && analisis !== null && analisis.length > 0 && (
-        <div className="actions">
-          <button
-            className="primary"
-            disabled={selected.size !== 2 || comparing || Boolean(comparacionAgotada)}
-            onClick={compararSeleccionados}
-          >
-            {comparing ? "Comparando..." : "Comparar seleccionados"}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { obtenerAnalisis } from "@/lib/analisis";
 import { obtenerMejoraSesionesExplicacion, obtenerMejoraSesionesPasaje } from "@/lib/mejora";
 import { ensamblarTextoV2 } from "@/lib/textoV2";
-import { findUser } from "@/lib/users";
+import { findUser, puedeVer } from "@/lib/users";
 
 export const maxDuration = 15;
 
@@ -22,6 +22,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const analisis = await obtenerAnalisis(analisisId);
     if (!analisis) {
       return NextResponse.json({ error: "Análisis no encontrado." }, { status: 404 });
+    }
+    if (!puedeVer(user, analisis.usuario)) {
+      return NextResponse.json({ error: "Este análisis es de otra persona." }, { status: 403 });
     }
     if (!analisis.texto || !analisis.explicaciones) {
       return NextResponse.json(

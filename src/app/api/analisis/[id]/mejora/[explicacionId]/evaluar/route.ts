@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { callTool } from "@/lib/anthropic";
 import { obtenerAnalisis } from "@/lib/analisis";
 import { obtenerMejoraSesionExplicacion, guardarMejoraSesionExplicacion } from "@/lib/mejora";
-import { MAX_INTENTOS_EXPLICACION } from "@/lib/mejora-limites";
+import { MAX_INTENTOS_EXPLICACION, esMejorable } from "@/lib/mejora-limites";
 import { desbloquearTextoMejora, revertirDesbloqueoTexto, MEJORA_TEXTOS_LIMIT_SEMANAL } from "@/lib/usage";
 import { findUser } from "@/lib/users";
 import { crearRespuestaSse } from "@/lib/sse-stream";
@@ -111,9 +111,9 @@ export async function POST(
   if (!explicacionOriginal || !veredictoOriginal || !problema) {
     return NextResponse.json({ error: "Explicación no encontrada en este análisis." }, { status: 404 });
   }
-  if (veredictoOriginal.veredicto !== "FacilDeVariar") {
+  if (!esMejorable(veredictoOriginal.veredicto)) {
     return NextResponse.json(
-      { error: "Mejora solo cubre explicaciones con resultado Frágil por ahora." },
+      { error: "Solo se pueden poner a prueba explicaciones con resultado Frágil o Parcialmente firme." },
       { status: 400 }
     );
   }

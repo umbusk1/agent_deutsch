@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import type { AnalisisGuardado } from "@/lib/analisis";
 import { ReporteMarkdown } from "@/components/ReporteMarkdown";
 import { descargarReporteHtml } from "@/lib/descargaReporte";
-import { describirConsumo, sumarConsumos } from "@/lib/consumo";
+import { describirConsumoPasos } from "@/lib/consumo";
+import { SupervisionAdmin } from "@/components/SupervisionAdmin";
+import { ResultadoSeguimiento } from "@/components/taller/ResultadoSeguimiento";
 
 function download(filename: string, content: string) {
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
@@ -59,23 +61,35 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
               {[registro.metaAutor, registro.metaMedio, registro.metaFecha].filter(Boolean).join(" · ") ||
                 "Sin metadatos"}
             </p>
-            <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} titulo={registro.metaTitulo ?? ""} />
+            {/* Una versión creada con «Revisar mis cambios» no es un análisis nuevo: muestra el estado de cada
+                observación de la lista fija y el texto corregido. */}
+            {registro.seguimiento ? (
+              <ResultadoSeguimiento
+                datos={registro.seguimiento}
+                numero={registro.versionNumero}
+                texto={registro.texto ?? ""}
+              />
+            ) : (
+              <ReporteMarkdown texto={registro.reporte} mapa={registro.mapa} titulo={registro.metaTitulo ?? ""} />
+            )}
           </div>
           {registro.consumo && registro.consumo.pasos.length > 0 && (
             <p className="quote" style={{ marginTop: "1rem" }}>
-              Costo de este análisis: {describirConsumo(sumarConsumos(registro.consumo.pasos))} (estimado con
-              precios de lista).
+              Costo de {registro.seguimiento ? "esta revisión" : "este análisis"}:{" "}
+              {describirConsumoPasos(registro.consumo.pasos)} (estimado con precios de lista).
             </p>
           )}
+          {/* La ruta GET solo manda la lista del supervisor a un admin. */}
+          {registro.supervision && <SupervisionAdmin supervision={registro.supervision} />}
           <div className="actions">
+            {/* MejoraLab (Sprint 5): corregir el texto con los puntos flojos a la vista, probar arreglos y
+                analizarlo como versión nueva. Solo el autor (el servidor lo vuelve a comprobar). */}
             {registro.texto && registro.usuario === usuarioActual && (
-              <button onClick={() => router.push(`/nuevo?version=${registro.id}`)}>
-                Editar y volver a analizar
-              </button>
-            )}
-            {registro.versionAnteriorId && (
-              <button onClick={() => router.push(`/analisis/${registro.id}/version`)}>
-                Ver qué cambió respecto a la versión anterior
+              <button
+                className={registro.seguimiento ? "primary" : undefined}
+                onClick={() => router.push(`/analisis/${registro.id}/mejoralab`)}
+              >
+                {registro.seguimiento ? "Seguir corrigiendo en MejoraLab" : "Abrir MejoraLab"}
               </button>
             )}
             <button
@@ -91,9 +105,16 @@ export default function VerAnalisis({ params }: { params: Promise<{ id: string }
               Descargar solo texto (.md)
             </button>
             <button
-              className="primary"
+              className={registro.seguimiento ? undefined : "primary"}
               onClick={() =>
-                descargarReporteHtml(reporteRef.current, registro.metaTitulo, `reporte-${registro.id}.html`)
+                descargarReporteHtml(
+                  reporteRef.current,
+                  registro.metaTitulo,
+                  `reporte-${registro.id}.html`,
+                  registro.consumo && registro.consumo.pasos.length > 0
+                    ? `Costo de este análisis: ${describirConsumoPasos(registro.consumo.pasos)}`
+                    : ""
+                )
               }
             >
               Descargar reporte con mapa

@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { guardarAnalisis, listarAnalisis } from "@/lib/analisis";
-import { findUser } from "@/lib/users";
+import { findUser, usuarioDelPedido } from "@/lib/users";
 import { registrarVersion, resolverVersionNueva } from "@/lib/versiones";
 import { normalizarConsumoAnalisis } from "@/lib/consumo";
+import { normalizarSupervision } from "@/lib/supervisor";
 import type {
   Problema,
   Explicacion,
@@ -17,9 +18,13 @@ import type {
 
 export const maxDuration = 30;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const analisis = await listarAnalisis();
+    // Cada persona ve solo sus análisis. Un admin ve los suyos o, con ?todos=1, los de todos.
+    const user = usuarioDelPedido(request);
+    if (!user) return NextResponse.json({ error: "No se pudo identificar al usuario." }, { status: 401 });
+    const todos = user.role === "admin" && new URL(request.url).searchParams.get("todos") === "1";
+    const analisis = await listarAnalisis(todos ? undefined : user.username);
     return NextResponse.json({ analisis });
   } catch (error) {
     console.error(error);
@@ -59,6 +64,8 @@ export async function POST(request: Request) {
       mapa?: MapaDependencias;
       /** Tokens de cada paso, sumados en el navegador (ver consumo.ts). Se valida antes de guardar. */
       consumo?: unknown;
+      /** Arreglos del supervisor (ver supervisor.ts). Se valida antes de guardar. */
+      supervision?: unknown;
       /** Solo cuando este análisis es una versión nueva de otro (ver /api/step1). */
       versionAnteriorId?: string;
     };
@@ -107,6 +114,7 @@ export async function POST(request: Request) {
       identificaciones: body.identificaciones,
       mapa: body.mapa,
       consumo: normalizarConsumoAnalisis(body.consumo),
+      supervision: normalizarSupervision(body.supervision),
       ...(version ?? {}),
     });
 

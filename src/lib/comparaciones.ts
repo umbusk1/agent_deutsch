@@ -61,16 +61,33 @@ export async function eliminarComparacion(id: string): Promise<void> {
   await getRedis().zrem(INDEX_KEY, id);
 }
 
+/**
+ * Borra todas las comparaciones guardadas (dic 2026, pedido de Moisés: la función de comparar se quitó de la app).
+ * Solo toca las claves de comparaciones y su índice; los análisis y sus versiones no se tocan. Devuelve cuántas borró.
+ */
+export async function eliminarTodasLasComparaciones(): Promise<number> {
+  const redis = getRedis();
+  const ids = await redis.zrange<string[]>(INDEX_KEY, 0, -1);
+  for (const id of ids) {
+    await redis.del(comparacionKey(id));
+  }
+  await redis.del(INDEX_KEY);
+  return ids.length;
+}
+
 /** Lista para la pestaña "Comparaciones" de Biblioteca: más reciente primero, con los títulos de ambos
  * análisis ya resueltos (un análisis pudo haber sido eliminado después de compararlo — se muestra un
  * marcador en vez de fallar toda la lista). */
-export async function listarComparaciones(): Promise<ComparacionResumen[]> {
+/** Las comparaciones de la Biblioteca. Con `usuario`, solo las que hizo esa persona (sesiones por usuario, dic 2026). */
+export async function listarComparaciones(usuario?: string): Promise<ComparacionResumen[]> {
   const redis = getRedis();
   const ids = await redis.zrange<string[]>(INDEX_KEY, 0, -1, { rev: true });
   if (ids.length === 0) return [];
 
   const registros = await redis.mget<Comparacion[]>(...ids.map(comparacionKey));
-  const validos = registros.filter((r): r is Comparacion => r !== null);
+  const validos = registros.filter(
+    (r): r is Comparacion => r !== null && (usuario === undefined || r.creadoPor === usuario)
+  );
 
   const analisisIds = [...new Set(validos.flatMap((r) => [r.analisisAId, r.analisisBId]))];
   const analisisEncontrados = await Promise.all(analisisIds.map((id) => obtenerAnalisis(id)));

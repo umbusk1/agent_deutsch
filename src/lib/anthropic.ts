@@ -14,7 +14,72 @@ function getClient(): Anthropic {
   return client;
 }
 
-export const MODEL = "claude-sonnet-5";
+// Dic 2026, pedido de Moisés: Claude Sonnet 5.6 (antes claude-sonnet-5). Mismo precio por token ($2 / $10 por
+// millón). Cambios que pide este modelo y que se resuelven abajo: no acepta tool_choice forzado (se usa "auto" con
+// la instrucción de llamar a la herramienta y un reintento si no la llama), su esfuerzo por defecto es "medium"
+// (Sonnet 5 usaba "high": se fija "high" donde una llamada no dice nada, para no cambiar cuánto razona), y una
+// salida con esquema puede terminar en stop_reason "schema_enforcement_failed" (se reintenta una vez). Además va
+// con el respaldo del servidor ante una negativa por seguridad (fallbacks "default").
+export const MODEL = "claude-sonnet-5-6";
+
+/** Esfuerzo cuando una llamada no lo indica: el que Sonnet 5 usaba por defecto. */
+const ESFUERZO_POR_DEFECTO = "high" as const;
+
+/** Respaldo del servidor: si el modelo se niega por una regla de seguridad, el servidor prueba con otro modelo
+ * dentro de la misma llamada. */
+const BETAS_RESPALDO = ["server-side-fallback-2026-07-01"];
+
+/** Modelo del supervisor del reporte (ver supervisor.ts): un modelo más capaz que relee el trabajo de MODEL. */
+export const SUPERVISOR_MODEL = "claude-opus-5-5";
+
+/**
+ * Llamada al supervisor con salida estructurada (output_config.format). Opus 5.5 no acepta tool_choice forzado,
+ * por eso no usa callTool. Va en streaming para que una respuesta larga no choque con el límite de tiempo de las
+ * llamadas sin streaming. Devuelve null si el modelo se negó a responder (stop_reason "refusal"): quien llama
+ * deja el reporte como estaba.
+ */
+export async function callSupervisorJson<T>(params: {
+  system: string;
+  user: string;
+  schema: Record<string, unknown>;
+  maxTokens?: number;
+  timeoutMs?: number;
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+}): Promise<T | null> {
+  let response;
+  try {
+    response = await getClient()
+      .messages.stream(
+        {
+          model: SUPERVISOR_MODEL,
+          max_tokens: params.maxTokens ?? 16_000,
+          system: params.system,
+          messages: [{ role: "user", content: params.user }],
+          output_config: {
+            effort: params.effort ?? "medium",
+            format: { type: "json_schema", schema: params.schema },
+          },
+        },
+        { timeout: params.timeoutMs ?? 240_000 }
+      )
+      .finalMessage();
+  } catch (error) {
+    throw new Error(friendlyClaudeErrorMessage(error));
+  }
+  anotarUso(response.usage);
+  if (response.stop_reason === "refusal") return null;
+  if (response.stop_reason === "max_tokens") {
+    throw new Error("El supervisor se quedó sin espacio antes de terminar su revisión.");
+  }
+  const texto = response.content
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+  try {
+    return JSON.parse(texto) as T;
+  } catch {
+    throw new Error("El supervisor no devolvió una lista de arreglos legible.");
+  }
+}
 
 type ToolCallParams = {
   system: string;
@@ -31,7 +96,7 @@ type ToolCallParams = {
   strict?: boolean;
 };
 
-// TODO (pendiente, no resolver en esta ronda): tool_choice va forzado a una tool específica en las 7 llamadas
+// TODO (pendiente, no resolver en esta ronda; desde dic 2026 la herramienta ya no va forzada, ver unaLlamada): en las 7 llamadas
 // de prompts.ts, pero ninguna declara `strict: true` en la tool — sin eso, "required" del input_schema no se
 // aplica de verdad: el modelo puede omitir un campo "obligatorio" sin que la API lo rechace (lo confirmamos con
 // razonamientoDiagnostico en el diagnóstico de Paso 1, que a veces venía completamente ausente pese a estar en
@@ -79,42 +144,57 @@ function marcadorMalFormadoEn(valor: unknown): string | null {
 }
 
 async function unaLlamada<T>(params: ToolCallParams): Promise<T> {
-  let response;
-  try {
-    response = await getClient().messages.create(
-      {
-        model: MODEL,
-        max_tokens: params.maxTokens ?? 4096,
-        system: params.system,
-        messages: [{ role: "user", content: params.user }],
-        tools: [
-          {
-            name: params.toolName,
-            description: params.toolDescription,
-            input_schema: params.inputSchema,
-            ...(params.strict ? { strict: true } : {}),
-          },
-        ],
-        tool_choice: { type: "tool", name: params.toolName },
-        ...(params.effort ? { output_config: { effort: params.effort } } : {}),
-      },
-      { timeout: params.timeoutMs ?? 50_000 }
+  // Sonnet 5.6 no acepta tool_choice forzado: se pide la herramienta en el prompt y, si la respuesta no la trae
+  // (o el esquema no se cumplió), se intenta una vez más.
+  const system = `${params.system}\n\nResponde siempre llamando a la herramienta "${params.toolName}" con tu respuesta completa. No escribas nada fuera de la herramienta.`;
+  for (let intento = 1; intento <= 2; intento++) {
+    let response;
+    try {
+      response = await getClient().beta.messages.create(
+        {
+          model: MODEL,
+          max_tokens: params.maxTokens ?? 8000,
+          system,
+          messages: [{ role: "user", content: params.user }],
+          tools: [
+            {
+              name: params.toolName,
+              description: params.toolDescription,
+              input_schema: params.inputSchema as Anthropic.Beta.BetaTool["input_schema"],
+              ...(params.strict ? { strict: true } : {}),
+            },
+          ],
+          tool_choice: { type: "auto" },
+          output_config: { effort: params.effort ?? ESFUERZO_POR_DEFECTO },
+          betas: BETAS_RESPALDO,
+          fallbacks: "default",
+        },
+        { timeout: params.timeoutMs ?? 50_000 }
+      );
+    } catch (error) {
+      throw new Error(friendlyClaudeErrorMessage(error));
+    }
+    // Se anota antes de mirar el contenido: una respuesta mal formada también se cobra.
+    anotarUso(response.usage as Anthropic.Usage);
+
+    if (response.stop_reason === "refusal") {
+      throw new Error("Claude se negó a responder este paso por una regla de seguridad. Intenta de nuevo o con otro texto.");
+    }
+    // Si hubo respaldo, vale solo lo que vino después del último bloque "fallback".
+    const ultimoRespaldo = response.content.map((b) => b.type).lastIndexOf("fallback");
+    const toolUse = response.content
+      .slice(ultimoRespaldo + 1)
+      .find((block) => block.type === "tool_use" && block.name === params.toolName);
+    // Solo se usa la herramienta cuando la respuesta terminó en ella (con "schema_enforcement_failed" el contenido no
+    // es confiable).
+    if (toolUse && toolUse.type === "tool_use" && response.stop_reason === "tool_use") {
+      return toolUse.input as T;
+    }
+    console.error(
+      `[callTool] "${params.toolName}" terminó sin la herramienta (stop_reason ${response.stop_reason}), intento ${intento}.`
     );
-  } catch (error) {
-    throw new Error(friendlyClaudeErrorMessage(error));
   }
-  // Se anota antes de mirar el contenido: una respuesta mal formada también se cobra.
-  anotarUso(response.usage);
-
-  const toolUse = response.content.find(
-    (block) => block.type === "tool_use" && block.name === params.toolName
-  );
-
-  if (!toolUse || toolUse.type !== "tool_use") {
-    throw new Error("Claude no devolvió una respuesta estructurada válida para este paso.");
-  }
-
-  return toolUse.input as T;
+  throw new Error("Claude no devolvió una respuesta estructurada válida para este paso. Intenta de nuevo.");
 }
 
 // Capa de validación de forma, aplicada a TODAS las llamadas con schema (no solo a Paso 4, que además tiene
@@ -155,27 +235,38 @@ type FreeformCallParams = {
 export async function callFreeform(params: FreeformCallParams): Promise<string> {
   let response;
   try {
-    response = await getClient().messages.create(
+    response = await getClient().beta.messages.create(
       {
         model: MODEL,
-        max_tokens: params.maxTokens ?? 4096,
+        max_tokens: params.maxTokens ?? 8000,
         system: params.system,
         messages: [{ role: "user", content: params.user }],
-        ...(params.effort ? { output_config: { effort: params.effort } } : {}),
+        output_config: { effort: params.effort ?? ESFUERZO_POR_DEFECTO },
+        betas: BETAS_RESPALDO,
+        fallbacks: "default",
       },
       { timeout: params.timeoutMs ?? 50_000 }
     );
   } catch (error) {
     throw new Error(friendlyClaudeErrorMessage(error));
   }
-  anotarUso(response.usage);
+  anotarUso(response.usage as Anthropic.Usage);
+  if (response.stop_reason === "refusal") {
+    throw new Error("Claude se negó a responder este paso por una regla de seguridad. Intenta de nuevo o con otro texto.");
+  }
 
-  const textBlock = response.content.find((block) => block.type === "text");
-  if (!textBlock || textBlock.type !== "text") {
+  // Con el respaldo del servidor, lo que escribió un modelo que después se negó queda antes del bloque "fallback":
+  // vale solo el texto que viene después del último.
+  const ultimoRespaldo = response.content.map((b) => b.type).lastIndexOf("fallback");
+  const texto = response.content
+    .slice(ultimoRespaldo + 1)
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+  if (!texto.trim()) {
     throw new Error("Claude no devolvió texto en este paso.");
   }
 
-  return textBlock.text;
+  return texto;
 }
 
 export function friendlyClaudeErrorMessage(error: unknown): string {

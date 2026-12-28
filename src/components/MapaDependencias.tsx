@@ -1,9 +1,21 @@
 "use client";
 
-import { armarDibujo, rotuloSugerencia, type FlechaDibujo, type NodoDibujo } from "@/lib/mapa";
-import type { MapaDependencias as Mapa } from "@/lib/types";
+import {
+  armarDibujo,
+  describirEslabonDebil,
+  eslabonDe,
+  eslabonMasDebil,
+  rotuloSugerencia,
+  type FlechaDibujo,
+  type NodoDibujo,
+} from "@/lib/mapa";
+import type { MapaDependencias as Mapa, TipoEslabon } from "@/lib/types";
 import { Ayuda } from "@/components/Ayuda";
 import { etiquetaAfirmacion, limpiarCodigos } from "@/lib/codigos";
+
+function primeraMayuscula(t: string): string {
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
 
 /** "2", "2 y 3", "2, 3 y 4" a partir de A2, A3, A4. */
 function numeros(ids: string[]): string {
@@ -136,16 +148,22 @@ function ubicar(nodos: NodoDibujo[], flechas: FlechaDibujo[], niveles: number) {
   return { ubicados, trazos, anchoTotal, altoTotal: y - SEP_Y };
 }
 
+const TEXTO_ESLABON: Record<TipoEslabon, string> = {
+  explicada: "explicada",
+  solo_datos: "solo datos",
+  sin_razon: "sin razón",
+};
+
 function estiloNodo(n: NodoDibujo): { borde: string; trazo?: string; grosor: number; opacidad: number } {
   if (n.tipo === "objetivo") return { borde: "var(--accent)", grosor: 2, opacidad: 1 };
-  if (n.tipo === "falta") return { borde: "var(--danger)", trazo: "5 4", grosor: 1.5, opacidad: 1 };
+  if (n.tipo === "falta") return { borde: "var(--danger)", trazo: "5 4", grosor: n.masDebil ? 3 : 1.5, opacidad: 1 };
   if (n.suelto) return { borde: "var(--muted)", trazo: "3 3", grosor: 1, opacidad: 0.65 };
   return { borde: "var(--border)", grosor: 1, opacidad: 1 };
 }
 
 function etiquetaNodo(n: NodoDibujo): string {
   if (n.tipo === "objetivo") return "Lo que quiere explicar";
-  if (n.tipo === "falta") return "Falta";
+  if (n.tipo === "falta") return n.masDebil ? "Falta · eslabón más débil" : "Falta";
   const nombre = etiquetaAfirmacion(n.id);
   if (n.riesgo) return `${nombre} · cómo probarla`;
   return n.suelto ? `${nombre} · suelta` : nombre;
@@ -153,6 +171,7 @@ function etiquetaNodo(n: NodoDibujo): string {
 
 export function DibujoMapa({ mapa }: { mapa: Mapa }) {
   const { nodos, flechas, niveles } = armarDibujo(mapa);
+  const hayDebil = eslabonMasDebil(mapa) !== null;
   const { ubicados, trazos, anchoTotal, altoTotal } = ubicar(nodos, flechas, niveles);
   const margen = 8;
 
@@ -180,15 +199,22 @@ export function DibujoMapa({ mapa }: { mapa: Mapa }) {
         {flechas.map((f) => {
           const d = trazos.get(`${f.desde}>${f.hacia}`);
           if (!d) return null;
-          const color = f.floja ? "var(--warning)" : f.tipo === "falta" ? "var(--danger)" : "var(--muted)";
-          const punta = f.floja ? "punta-floja" : f.tipo === "falta" ? "punta-falta" : "punta";
+          // Floja (amarilla) y falta (roja) mandan; si no, un eslabón sin razón va en rojo y uno de solo datos
+          // en puntos finos. El eslabón más débil se dibuja más grueso.
+          const sinRazon = f.tipo === "normal" && !f.floja && f.eslabon === "sin_razon";
+          const soloDatos = f.tipo === "normal" && !f.floja && f.eslabon === "solo_datos";
+          const color = f.floja ? "var(--warning)" : f.tipo === "falta" || sinRazon ? "var(--danger)" : "var(--muted)";
+          const punta = f.floja ? "punta-floja" : f.tipo === "falta" || sinRazon ? "punta-falta" : "punta";
+          const trazo = f.floja || f.tipo === "falta" ? "5 4" : soloDatos ? "1.5 3" : undefined;
+          const grosor = (f.floja || sinRazon ? 1.6 : soloDatos ? 1.5 : 1.2) * (f.masDebil ? 2 : 1);
           return (
             <path
               key={`${f.desde}>${f.hacia}`}
               d={d}
               style={{ fill: "none", stroke: color }}
-              strokeWidth={f.floja ? 1.6 : 1.2}
-              strokeDasharray={f.floja || f.tipo === "falta" ? "5 4" : undefined}
+              strokeWidth={grosor}
+              strokeDasharray={trazo}
+              strokeLinecap={soloDatos ? "round" : undefined}
               markerEnd={`url(#${punta})`}
             />
           );
@@ -225,6 +251,10 @@ export function DibujoMapa({ mapa }: { mapa: Mapa }) {
       <p className="loading" style={{ fontSize: "0.8rem", marginTop: "0.5rem" }}>
         Se lee de arriba abajo: cada flecha dice &ldquo;esto hace falta para lo siguiente&rdquo;. Punteado gris: detalle
         suelto. Punteado rojo: una pieza que el texto no dice. Flecha amarilla punteada: flecha floja.
+        {mapa.eslabones && mapa.eslabones.length > 0 && (
+          <> Flecha de puntitos: un paso que se apoya solo en datos. Flecha roja: un paso sin razón.</>
+        )}
+        {hayDebil && <> La línea más gruesa marca el eslabón más débil.</>}
       </p>
     </div>
   );
@@ -234,6 +264,11 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
   // El modelo a veces nombra afirmaciones por su código (A4) dentro de sus textos: se muestran como "afirmación 4".
   const nombres = Object.fromEntries(mapa.afirmaciones.map((a) => [a.id, etiquetaAfirmacion(a.id).toLowerCase()]));
   const limpiar = (t: string) => limpiarCodigos(t, nombres);
+  const debil = eslabonMasDebil(mapa);
+  // Los pasos de solo datos o sin razón van en la revisión, menos el más débil, que ya tiene su recuadro.
+  const eslabonesDebiles = (mapa.eslabones ?? []).filter(
+    (e) => e.tipo !== "explicada" && !(debil && debil.clase !== "salto" && debil.desde === e.desde && debil.hacia === e.hacia)
+  );
   return (
     <div>
       {mapa.esPregunta && (
@@ -252,6 +287,16 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
 
       <DibujoMapa mapa={mapa} />
 
+      {debil && (
+        <div className="warning-note" style={{ marginTop: "1rem" }}>
+          <strong>
+            Eslabón más débil
+            <Ayuda clave="eslabonMasDebil" />:
+          </strong>{" "}
+          {primeraMayuscula(describirEslabonDebil(mapa, debil, nombres))}
+        </div>
+      )}
+
       <h4 style={{ marginTop: "1.25rem" }}>
         Afirmaciones
         <Ayuda clave="afirmacion" />
@@ -269,6 +314,21 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
           </div>
           <div>{limpiar(a.enunciado)}</div>
           {a.cita && <div className="quote">&ldquo;{a.cita}&rdquo;</div>}
+          {a.necesita.map((dep) => {
+            const e = eslabonDe(mapa, dep, a.id);
+            if (!e) return null;
+            return (
+              <div key={dep} style={{ fontSize: "0.85rem", marginTop: "0.35rem" }}>
+                <span className="loading">
+                  Paso desde la {etiquetaAfirmacion(dep).toLowerCase()} ({TEXTO_ESLABON[e.tipo]}
+                  <Ayuda clave="eslabon" />
+                  ):
+                </span>{" "}
+                {limpiar(e.razon)}
+                {e.comoProbarla && <> Se pondría a prueba así: {limpiar(e.comoProbarla)}</>}
+              </div>
+            );
+          })}
           {!a.citaVerificada && (
             <p className="warning-note" style={{ marginTop: "0.4rem" }}>
               Esta cita no aparece tal cual en el texto: revísala antes de confiar en ella.
@@ -280,6 +340,7 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
       {(mapa.detallesSueltos.length > 0 ||
         mapa.saltos.length > 0 ||
         mapa.flechasFlojas.length > 0 ||
+        eslabonesDebiles.length > 0 ||
         mapa.alcance.length > 0 ||
         mapa.riesgo.descripcion) && (
         <>
@@ -310,6 +371,17 @@ export function MapaDependencias({ mapa }: { mapa: Mapa }) {
                   <Ayuda clave="flechaFloja" />:
                 </strong>{" "}
                 {limpiar(f.ejemploCambio)}
+              </li>
+            ))}
+            {eslabonesDebiles.map((e) => (
+              <li key={`e-${e.desde}-${e.hacia}`}>
+                <strong>
+                  Paso de la {etiquetaAfirmacion(e.desde).toLowerCase()} a la {numeros([e.hacia])},{" "}
+                  {TEXTO_ESLABON[e.tipo]}
+                  <Ayuda clave="eslabon" />:
+                </strong>{" "}
+                {limpiar(e.razon)}
+                {e.comoProbarla && <> Se pondría a prueba así: {limpiar(e.comoProbarla)}</>}
               </li>
             ))}
             {mapa.alcance.map((c, i) => (
